@@ -6,6 +6,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <set>
 #include <vector>
 
 namespace aas {
@@ -31,6 +32,9 @@ struct Shape {
     std::array<Track, 3> rgb;  // color keys; empty means the fixed color
     double at(Prop p, int frame) const;
     QColor colorAt(int frame) const;
+    std::set<int> keyFrames() const;
+    // Retimes all keys at one frame. Refuses to overwrite keys at the target.
+    bool moveKeys(int from, int to);
     QTransform transform(int frame) const;
 };
 

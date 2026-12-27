@@ -53,6 +53,24 @@ QColor Shape::colorAt(int frame) const {
     return QColor(channel(0, color.red()), channel(1, color.green()), channel(2, color.blue()), color.alpha());
 }
 
+std::set<int> Shape::keyFrames() const {
+    std::set<int> frames;
+    for (const auto& t : tracks) for (const auto& [f, k] : t) frames.insert(f);
+    for (const auto& t : rgb) for (const auto& [f, k] : t) frames.insert(f);
+    return frames;
+}
+
+bool Shape::moveKeys(int from, int to) {
+    const auto frames = keyFrames();
+    if (from == to || !frames.count(from) || frames.count(to)) return false;
+    const auto move = [&](Track& t) {
+        if (auto node = t.extract(from)) { node.key() = to; t.insert(std::move(node)); }
+    };
+    for (auto& t : tracks) move(t);
+    for (auto& t : rgb) move(t);
+    return true;
+}
+
 QTransform Shape::transform(int frame) const {
     QTransform t;
     t.translate(at(X, frame), at(Y, frame));

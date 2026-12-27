@@ -1,4 +1,5 @@
 #include "app/Canvas.h"
+#include "app/TrackView.h"
 #include <QtWidgets>
 
 namespace {
@@ -101,7 +102,15 @@ MainWindow::MainWindow() {
     dock("Properties", Qt::RightDockWidgetArea, props);
 
     auto* line = new QWidget;
-    auto* row = new QHBoxLayout(line);
+    auto* column = new QVBoxLayout(line);
+    auto* row = new QHBoxLayout;
+    column->addLayout(row);
+    trackView = new TrackView(*this);
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(trackView);
+    scroll->setMinimumHeight(100);
+    column->addWidget(scroll);
     auto* play = new QPushButton("Play / Stop");
     row->addWidget(play);
     row->addWidget(slider, 1);
@@ -228,6 +237,8 @@ void MainWindow::refresh() {
     if (selected >= 0) keyed |= scene.shapes[selected].rgb[0].count(frame) > 0;
     frameLabel->setText(QString("Frame %1 / %2%3").arg(frame).arg(scene.frames - 1).arg(keyed ? " (key)" : ""));
     canvas->update();
+    trackView->setMinimumHeight(n * TrackView::kRow);
+    trackView->update();
 }
 
 void MainWindow::reset(aas::Scene next, const QString& path) {

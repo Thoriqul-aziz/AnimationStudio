@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.5.0
+- Track timeline with draggable keyframes.
 ## 0.4.0
 - Color keys, custom Bezier easing; project format version 3 (older files open).
 ## 0.3.0

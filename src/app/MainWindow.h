@@ -11,6 +11,7 @@ class QDoubleSpinBox;
 class QLabel;
 class QListWidget;
 class QSlider;
+class TrackView;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -37,6 +38,7 @@ private:
     Canvas* canvas;
     QListWidget* layers;
     QSlider* slider;
+    TrackView* trackView;
     QLabel* frameLabel;
     QComboBox* interpBox;
     std::array<QDoubleSpinBox*, 4> handleBoxes{};

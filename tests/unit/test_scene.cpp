@@ -1,4 +1,5 @@
 #include "app/Canvas.h"
+#include "app/TrackView.h"
 #include <QtTest>
 #include <QtWidgets>
 using namespace aas;
@@ -111,6 +112,31 @@ private slots:
         QVERIFY(r);
         QCOMPARE(r.value().shapes[0].at(X, 2), s.at(X, 2));
         QCOMPARE(r.value().shapes[0].colorAt(5), s.colorAt(5));
+    }
+    void timelineDragsKeys() {
+        MainWindow w;
+        w.show();
+        Shape s;
+        s.tracks[X] = {{0, {0, Interp::Linear}}, {10, {100, Interp::Linear}}};
+        w.scene.shapes.push_back(s);
+        w.refresh();
+        auto* v = static_cast<TrackView*>(w.findChild<QScrollArea*>()->widget());
+        QVERIFY(v);
+        const auto drag = [&](int a, int b) {
+            const QPoint p(v->xOf(a), 10), q(v->xOf(b), 10);
+            QTest::mousePress(v, Qt::LeftButton, {}, p);
+            QMouseEvent move(QEvent::MouseMove, q, v->mapToGlobal(q), Qt::NoButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(v, &move);
+            QTest::mouseRelease(v, Qt::LeftButton, {}, q);
+        };
+        drag(10, 20);
+        QCOMPARE(w.scene.shapes[0].keyFrames(), (std::set<int>{0, 20}));
+        QCOMPARE(w.selected, 0);
+        drag(20, 0);  // occupied: nothing may be lost
+        QCOMPARE(w.scene.shapes[0].keyFrames(), (std::set<int>{0, 20}));
+        w.history.undo();
+        QCOMPARE(w.scene.shapes[0].keyFrames(), (std::set<int>{0, 10}));
+        w.history.setClean();
     }
     void rejectsBadFile() {
         QTemporaryFile f;
