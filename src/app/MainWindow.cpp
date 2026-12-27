@@ -1,5 +1,6 @@
 #include "app/Canvas.h"
 #include "app/TrackView.h"
+#include "app/CurveEditor.h"
 #include <QtWidgets>
 
 namespace {
@@ -117,6 +118,22 @@ MainWindow::MainWindow() {
     row->addWidget(slider, 1);
     row->addWidget(frameLabel);
     dock("Timeline", Qt::BottomDockWidgetArea, line);
+
+    auto* graph = new QWidget;
+    auto* graphLayout = new QVBoxLayout(graph);
+    auto* which = new QComboBox;
+    which->addItems({"X", "Y", "Rotation", "Scale", "Opacity"});
+    curve = new CurveEditor(*this);
+    graphLayout->addWidget(which);
+    graphLayout->addWidget(curve, 1);
+    dock("Curves", Qt::BottomDockWidgetArea, graph);
+    auto* timelineDock = findChild<QDockWidget*>("Timeline");
+    tabifyDockWidget(timelineDock, findChild<QDockWidget*>("Curves"));
+    timelineDock->raise();
+    connect(which, &QComboBox::currentIndexChanged, this, [this](int i) {
+        curve->prop = aas::Prop(i);
+        curve->update();
+    });
 
     connect(play, &QPushButton::clicked, this, [this] {
         if (timer.isActive()) return stop();
@@ -266,6 +283,7 @@ void MainWindow::refresh() {
     canvas->update();
     trackView->setMinimumHeight(n * TrackView::kRow);
     trackView->update();
+    curve->update();
 }
 
 void MainWindow::reset(aas::Scene next, const QString& path) {

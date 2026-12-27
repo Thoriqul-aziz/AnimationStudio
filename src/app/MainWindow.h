@@ -6,6 +6,7 @@
 #include <QUndoStack>
 
 class Canvas;
+class CurveEditor;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
@@ -39,6 +40,7 @@ private:
     QListWidget* layers;
     QSlider* slider;
     TrackView* trackView;
+    CurveEditor* curve;
     QLabel* frameLabel;
     QComboBox* interpBox;
     std::array<QDoubleSpinBox*, 4> handleBoxes{};

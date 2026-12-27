@@ -1,4 +1,5 @@
 #include "app/Canvas.h"
+#include "app/CurveEditor.h"
 #include "app/TrackView.h"
 #include <QtTest>
 #include <QtWidgets>
@@ -191,6 +192,34 @@ private slots:
         const auto r = load(dir.filePath("p.animproj"));
         QVERIFY(r);
         QCOMPARE(r.value().shapes[0].path(), w.scene.shapes[0].path());
+        w.history.setClean();
+    }
+    void curveEditorDrags() {
+        MainWindow w;
+        Shape s;
+        s.tracks[X] = {{0, {0, Interp::Bezier}}, {20, {100, Interp::Linear}}};
+        w.scene.shapes.push_back(s);
+        w.selected = 0;
+        w.refresh();
+        CurveEditor c(w);
+        c.resize(600, 200);
+        const auto drag = [&](QPointF from, QPointF to) {
+            const auto send = [&](QEvent::Type type, QPointF p, Qt::MouseButtons held) {
+                QMouseEvent e(type, p, p, Qt::LeftButton, held, {});
+                QCoreApplication::sendEvent(&c, &e);
+            };
+            send(QEvent::MouseButtonPress, from, Qt::LeftButton);
+            send(QEvent::MouseMove, to, Qt::LeftButton);
+            send(QEvent::MouseButtonRelease, to, Qt::NoButton);
+        };
+        const QPointF h = c.handle(0, 1);
+        drag(h, h + QPointF(0, -30));
+        QVERIFY(w.scene.shapes[0].tracks[X][0].handles[1] > 0.1);
+        const QPointF k = c.toScreen(20, 100);
+        drag(k, k + QPointF(0, 30));
+        QVERIFY(w.scene.shapes[0].tracks[X][20].value < 100);
+        w.history.undo();
+        QCOMPARE(w.scene.shapes[0].tracks[X][20].value, 100.0);
         w.history.setClean();
     }
     void rejectsBadFile() {

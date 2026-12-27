@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.8.0
+- Curve editor (Phase 2 started).
 ## 0.7.0
 - Bezier pen and point editing; project format version 5.
 ## 0.6.0

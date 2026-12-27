@@ -9,6 +9,7 @@
 | Groups | Model and file tested on Linux; menu and canvas selection not tested |
 | Bezier pen: draw and move points | Tested on Linux |
 | Bezier handles, close path, add/delete point by mouse | Implemented, not tested |
+| Curve editor: drag keys and handles | Tested on Linux, appearance not checked |
 | Zoom/pan | Implemented, not tested |
 | Logging with secret redaction | Tested on Linux |
 | Windows build, CI | Written, never run |
