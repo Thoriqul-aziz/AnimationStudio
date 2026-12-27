@@ -17,7 +17,7 @@ class TrackView;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    enum Tool { Select, Rectangle, Ellipse, Pencil, Pen };
+    enum Tool { Select, Rectangle, Ellipse, Pencil, Pen, Bone };
     MainWindow();
     // State shared with the canvas.
     aas::Scene scene;

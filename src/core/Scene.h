@@ -34,6 +34,8 @@ struct Shape {
     QString name;
     bool ellipse = false;
     bool group = false;
+    bool bone = false;  // joint at pivot, not rendered
+    QPointF tip;        // bone end, relative to the joint
     int id = 0, parent = 0;  // 0 = none; a group sits above its children in the list
     QPointF pivot;           // groups rotate and scale around this; X/Y are offsets
     QColor color{90, 160, 230};
@@ -59,6 +61,9 @@ struct Scene {
     QRectF bounds(int i, int frame) const;  // canvas coordinates
     int group(const std::set<int>& members, int frame);  // new index, or -1
     bool ungroup(int i);  // refused while the group has keys
+    bool attach(int i, int boneIndex, int frame);  // bone must be at rest, so nothing jumps
+    // Two-bone IK: rotations for the parent bone and this bone so its tip reaches target.
+    std::pair<double, double> ik(int i, QPointF target, int frame) const;
     void remove(int i);   // a group takes its children with it
 };
 

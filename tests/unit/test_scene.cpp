@@ -222,6 +222,49 @@ private slots:
         QCOMPARE(w.scene.shapes[0].tracks[X][20].value, 100.0);
         w.history.setClean();
     }
+    void bonesFkIkAttach() {
+        MainWindow w;
+        w.show();
+        auto* c = static_cast<Canvas*>(w.centralWidget());
+        const auto drag = [&](QPointF a, QPointF b) {
+            const QPoint p = c->view().map(a).toPoint(), q = c->view().map(b).toPoint();
+            QTest::mousePress(c, Qt::LeftButton, {}, p);
+            QMouseEvent move(QEvent::MouseMove, q, c->mapToGlobal(q), Qt::NoButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(c, &move);
+            QTest::mouseRelease(c, Qt::LeftButton, {}, q);
+        };
+        w.tool = MainWindow::Bone;
+        drag({200, 300}, {400, 300});
+        drag({400, 300}, {600, 300});
+        QCOMPARE(w.scene.shapes.size(), size_t(2));
+        QCOMPARE(w.scene.parentIndex(1), 0);
+        const QPointF rest = w.scene.shapes[1].pivot + w.scene.shapes[1].tip;
+        Shape art;
+        art.tracks[X] = {{0, {rest.x(), Interp::Linear}}};
+        art.tracks[Y] = {{0, {rest.y(), Interp::Linear}}};
+        w.scene.shapes.insert(w.scene.shapes.begin(), art);  // drawn below the bones
+        QVERIFY(w.scene.attach(0, 2, 0));
+        const auto tip = [&] { return w.scene.world(2, w.frame).map(w.scene.shapes[2].pivot + w.scene.shapes[2].tip); };
+        const auto [r1, r2] = w.scene.ik(2, {400, 450}, 0);
+        Scene posed = w.scene;
+        posed.shapes[1].tracks[Rotation][0] = {r1, Interp::Linear};
+        posed.shapes[2].tracks[Rotation][0] = {r2, Interp::Linear};
+        const QPointF reached = posed.world(2, 0).map(posed.shapes[2].pivot + posed.shapes[2].tip);
+        QVERIFY(QLineF(reached, {400, 450}).length() < 0.01);
+        QVERIFY(QLineF(posed.world(0, 0).map(QPointF(0, 0)), reached).length() < 0.01);
+        w.tool = MainWindow::Select;
+        w.frame = 10;
+        drag({300, 300}, {200, 400});  // FK: turn the root a quarter turn
+        QVERIFY(QLineF(tip(), {200, 700}).length() < 5);
+        QTemporaryDir dir;
+        QVERIFY(save(w.scene, dir.filePath("r.animproj")));
+        const auto r = load(dir.filePath("r.animproj"));
+        QVERIFY(r);
+        QCOMPARE(r.value().world(2, 10), w.scene.world(2, 10));
+        w.scene.remove(1);  // root bone: child bone goes, artwork stays
+        QCOMPARE(w.scene.shapes.size(), size_t(1));
+        w.history.setClean();
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

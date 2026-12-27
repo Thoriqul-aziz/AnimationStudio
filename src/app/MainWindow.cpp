@@ -193,6 +193,22 @@ MainWindow::MainWindow() {
         selected = -1;
         commit(before, "Ungroup");
     });
+    edit->addAction("Attach to bone", QKeySequence("Ctrl+B"), this, [this] {
+        std::vector<int> art;
+        int bone = -1, bones = 0;
+        for (auto* item : layers->selectedItems()) {
+            const int i = int(scene.shapes.size()) - 1 - layers->row(item);
+            if (scene.shapes[i].bone) { bone = i; ++bones; } else art.push_back(i);
+        }
+        const auto before = scene;
+        bool ok = bones == 1 && !art.empty();
+        for (int i : art) ok = ok && scene.attach(i, bone, frame);
+        if (!ok) {
+            scene = before;
+            return statusBar()->showMessage("Select one unposed bone and unparented artwork", 5000);
+        }
+        commit(before, "Attach to bone");
+    });
     edit->addAction("Fill color…", this, [this] {
         if (selected < 0) return;
         const auto c = QColorDialog::getColor(scene.shapes[selected].colorAt(frame), this);
@@ -214,8 +230,8 @@ MainWindow::MainWindow() {
     auto* bar = addToolBar("Tools");
     bar->setObjectName("Tools");
     auto* group = new QActionGroup(this);
-    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil", "Pen"};
-    for (int i = 0; i < 5; ++i) {
+    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil", "Pen", "Bone"};
+    for (int i = 0; i < 6; ++i) {
         auto* a = group->addAction(bar->addAction(tools[i], this, [this, i] {
             canvas->finishPen(false);
             tool = Tool(i);

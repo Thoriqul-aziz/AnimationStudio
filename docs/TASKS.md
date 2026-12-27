@@ -6,5 +6,6 @@
 - [x] P1.4: canvas, zoom/pan, shapes
 - [x] P1.5: test playback, export and properties
 - [x] P2.1: curve editor (value and Bezier handle dragging)
-- [ ] P2.2: bones and FK, then IK
+- [x] P2.2: bones, FK, two-bone IK, rigid attach
+- [ ] P2.3: joint limits, longer IK chains, mesh deformation
 - [ ] P1.6 (freehand, color and Bezier keys, track timeline, groups, Bezier pen done): Bezier paths, groups, color and Bezier keys, track timeline

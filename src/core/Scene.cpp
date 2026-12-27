@@ -5,6 +5,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QtMath>
+#include <cmath>
 
 namespace aas {
 namespace {
@@ -126,8 +128,8 @@ QTransform Shape::transform(int frame) const {
 
 int Scene::parentIndex(int i) const {
     if (shapes[i].parent)
-        for (int j = i + 1; j < int(shapes.size()); ++j)
-            if (shapes[j].id == shapes[i].parent && shapes[j].group) return j;
+        for (int j = 0; j < int(shapes.size()); ++j)
+            if (j != i && shapes[j].id == shapes[i].parent && (shapes[j].group || shapes[j].bone)) return j;
     return -1;
 }
 int Scene::depth(int i) const {
@@ -147,9 +149,10 @@ double Scene::opacity(int i, int frame) const {
 }
 QRectF Scene::bounds(int i, int frame) const {
     const auto& s = shapes[i];
-    if (!s.group) return world(i, frame).mapRect(s.localRect());
+    if (!s.group && !s.bone) return world(i, frame).mapRect(s.localRect());
     QRectF r;
-    for (int j = 0; j < i; ++j)
+    if (s.bone) r = world(i, frame).mapRect(QRectF(s.pivot, s.pivot + s.tip).normalized());
+    for (int j = 0; j < int(shapes.size()); ++j)
         if (parentIndex(j) == i) r = r.united(bounds(j, frame));
     return r;
 }
@@ -178,22 +181,54 @@ int Scene::group(const std::set<int>& members, int frame) {
 }
 bool Scene::ungroup(int i) {
     if (i < 0 || !shapes[i].group || !shapes[i].keyFrames().empty()) return false;
-    for (int j = 0; j < i; ++j)
-        if (shapes[j].parent == shapes[i].id) shapes[j].parent = shapes[i].parent;
+    for (auto& child : shapes)
+        if (child.parent == shapes[i].id) child.parent = shapes[i].parent;
     shapes.erase(shapes.begin() + i);
     return true;
 }
+bool Scene::attach(int i, int boneIndex, int frame) {
+    if (!shapes[boneIndex].bone || shapes[i].bone || shapes[i].parent
+        || !world(boneIndex, frame).isIdentity()) return false;
+    for (int up = boneIndex; up >= 0; up = parentIndex(up))
+        if (up == i) return false;  // would make a loop
+    shapes[i].parent = shapes[boneIndex].id;
+    return true;
+}
+std::pair<double, double> Scene::ik(int i, QPointF target, int frame) const {
+    const int up = parentIndex(i), top = parentIndex(up);
+    const Shape &child = shapes[i], &root = shapes[up];
+    if (top >= 0) target = world(top, frame).inverted().map(target);
+    const QPointF joint = root.pivot + QPointF(root.at(X, frame), root.at(Y, frame));
+    const QPointF first = child.pivot + QPointF(child.at(X, frame), child.at(Y, frame)) - root.pivot;
+    const QPointF to = target - joint;
+    const auto angle = [](QPointF v) { return std::atan2(v.y(), v.x()); };
+    const double a = std::hypot(first.x(), first.y()), b = std::hypot(child.tip.x(), child.tip.y());
+    const double d = std::clamp(std::hypot(to.x(), to.y()), std::abs(a - b), a + b);
+    double bend = std::acos(std::clamp((d * d - a * a - b * b) / std::max(2 * a * b, 1e-9), -1.0, 1.0));
+    const double now = angle(child.tip) + child.at(Rotation, frame) * M_PI / 180 - angle(first);
+    if (std::sin(now) < 0) bend = -bend;  // keep the elbow on the same side
+    const double dir = angle(to) - std::atan2(b * std::sin(bend), a + b * std::cos(bend));
+    const double r1 = (dir - angle(first)) * 180 / M_PI;
+    const double r2 = (dir + bend - angle(child.tip)) * 180 / M_PI - r1;
+    const auto closest = [](double v, double previous) { return v + 360 * std::round((previous - v) / 360); };
+    return {closest(r1, root.at(Rotation, frame)), closest(r2, child.at(Rotation, frame))};
+}
 void Scene::remove(int i) {
-    for (int j = i - 1; j >= 0; --j)
-        if (parentIndex(j) == i) { remove(j); --i; }
+    const Shape gone = shapes[i];
     shapes.erase(shapes.begin() + i);
+    if (!gone.group && !gone.bone) return;
+    for (int j = int(shapes.size()) - 1; j >= 0; --j) {
+        if (j >= int(shapes.size()) || !gone.id || shapes[j].parent != gone.id) continue;
+        if (gone.bone && !shapes[j].bone) shapes[j].parent = gone.parent;  // keep the artwork
+        else { remove(j); j = int(shapes.size()); }
+    }
 }
 
 void paint(QPainter& p, const Scene& scene, int frame) {
     p.setRenderHint(QPainter::Antialiasing);
     for (int i = 0; i < int(scene.shapes.size()); ++i) {
         const auto& s = scene.shapes[i];
-        if (s.group) continue;
+        if (s.group || s.bone) continue;
         p.save();
         p.setTransform(scene.world(i, frame), true);
         p.setOpacity(scene.opacity(i, frame));
@@ -251,12 +286,12 @@ Result<bool> save(const Scene& scene, const QString& path) {
         QJsonArray nodes;
         for (const auto& n : s.nodes)
             nodes.append(QJsonArray{n.p.x(), n.p.y(), n.in.x(), n.in.y(), n.out.x(), n.out.y()});
-        shapes.append(QJsonObject{{"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
+        shapes.append(QJsonObject{{"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
             {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
             {"h", s.size.height()}, {"tracks", tracks}});
     }
-    const QJsonObject root{{"version", 5}, {"width", scene.width}, {"height", scene.height},
+    const QJsonObject root{{"version", 6}, {"width", scene.width}, {"height", scene.height},
         {"fps", scene.fps}, {"frames", scene.frames}, {"shapes", shapes}};
     QSaveFile file(path);  // atomic: the old file survives a failed write
     const auto data = QJsonDocument(root).toJson();
@@ -275,7 +310,7 @@ Result<Scene> load(const QString& path) {
     sc.fps = root["fps"].toInt();
     sc.frames = root["frames"].toInt();
     const auto in = [](int v, int max) { return v >= 1 && v <= max; };
-    if (!in(root["version"].toInt(), 5) || !in(sc.width, 8192) || !in(sc.height, 8192)
+    if (!in(root["version"].toInt(), 6) || !in(sc.width, 8192) || !in(sc.height, 8192)
         || !in(sc.fps, 240) || !in(sc.frames, 100000))
         return Result<Scene>::fail("Not a supported project");
     for (const auto& v : root["shapes"].toArray()) {
@@ -285,6 +320,8 @@ Result<Scene> load(const QString& path) {
         s.ellipse = o["ellipse"].toBool();
         s.group = o["group"].toBool();
         s.closed = o["closed"].toBool();
+        s.bone = o["bone"].toBool();
+        s.tip = {o["tx"].toDouble(), o["ty"].toDouble()};
         for (const auto& value : o["nodes"].toArray()) {
             const auto n = value.toArray();
             if (n.size() != 6) return Result<Scene>::fail("Damaged path: " + s.name);
@@ -312,6 +349,9 @@ Result<Scene> load(const QString& path) {
         const auto& s = sc.shapes[i];
         if ((s.id && !ids.insert(s.id).second) || (s.parent && sc.parentIndex(i) < 0))
             return Result<Scene>::fail("Damaged group: " + s.name);
+        int steps = 0;
+        for (int up = i; up >= 0; up = sc.parentIndex(up))
+            if (++steps > int(sc.shapes.size())) return Result<Scene>::fail("Parent loop: " + s.name);
     }
     return Result<Scene>::ok(std::move(sc));
 }

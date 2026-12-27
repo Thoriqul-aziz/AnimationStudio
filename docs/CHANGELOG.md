@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.9.0
+- Bones; project format version 6. IK assumes bone scale 1.
 ## 0.8.0
 - Curve editor (Phase 2 started).
 ## 0.7.0
