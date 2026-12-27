@@ -5,4 +5,4 @@
 - [x] P1.3: project save/load with round-trip tests
 - [x] P1.4: canvas, zoom/pan, shapes
 - [x] P1.5: test playback, export and properties
-- [ ] P1.6 (freehand done): Bezier paths, groups, color and Bezier keys, track timeline
+- [ ] P1.6 (freehand, color and Bezier keys done): Bezier paths, groups, color and Bezier keys, track timeline

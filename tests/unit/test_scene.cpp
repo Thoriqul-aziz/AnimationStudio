@@ -95,6 +95,23 @@ private slots:
         QCOMPARE(exportPng(s, dir.path(), [](int) { return false; }).value(), 1);
         QVERIFY(!exportPng(s, dir.filePath("missing")));
     }
+    void bezierAndColorKeys() {
+        Scene sc;
+        Shape s;
+        s.color = Qt::black;
+        s.tracks[X] = {{0, {0, Interp::Bezier, {0.5, 0, 0.5, 1}}}, {10, {100, Interp::Linear}}};
+        s.rgb[0] = {{0, {0, Interp::Linear}}, {10, {200, Interp::Linear}}};
+        QVERIFY(std::abs(s.at(X, 5) - 50) < 0.01);
+        QVERIFY(s.at(X, 2) < 20);
+        QCOMPARE(s.colorAt(5).red(), 100);
+        sc.shapes.push_back(s);
+        QTemporaryDir dir;
+        QVERIFY(save(sc, dir.filePath("b.animproj")));
+        const auto r = load(dir.filePath("b.animproj"));
+        QVERIFY(r);
+        QCOMPARE(r.value().shapes[0].at(X, 2), s.at(X, 2));
+        QCOMPARE(r.value().shapes[0].colorAt(5), s.colorAt(5));
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

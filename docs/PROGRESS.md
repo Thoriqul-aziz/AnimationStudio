@@ -4,6 +4,7 @@
 | Window, panels | Implemented; docking and layout restore not tested |
 | Draw, move, undo, keyframes, save/load | Tested on Linux |
 | Playback, PNG export, property panel, pencil | Tested on Linux |
+| Color and Bezier keys | Model and file tested on Linux; their controls not tested |
 | Zoom/pan | Implemented, not tested |
 | Logging with secret redaction | Tested on Linux |
 | Windows build, CI | Written, never run |

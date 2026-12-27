@@ -77,8 +77,8 @@ protected:
             s.size = r.size();
             centre = r.center();
         }
-        s.tracks[aas::X][win.frame] = {centre.x(), win.interp()};
-        s.tracks[aas::Y][win.frame] = {centre.y(), win.interp()};
+        s.tracks[aas::X][win.frame] = win.key(centre.x());
+        s.tracks[aas::Y][win.frame] = win.key(centre.y());
         moved = true;
         win.refresh();
     }

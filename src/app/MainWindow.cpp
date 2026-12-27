@@ -23,7 +23,7 @@ MainWindow::MainWindow() {
     slider = new QSlider(Qt::Horizontal);
     frameLabel = new QLabel;
     interpBox = new QComboBox;
-    interpBox->addItems({"Constant", "Linear", "Ease in", "Ease out", "Ease in-out"});
+    interpBox->addItems({"Constant", "Linear", "Ease in", "Ease out", "Ease in-out", "Custom Bezier"});
     interpBox->setCurrentIndex(1);
 
     const auto dock = [this](const QString& name, Qt::DockWidgetArea area, QWidget* w) {
@@ -46,11 +46,48 @@ MainWindow::MainWindow() {
         connect(f, &QDoubleSpinBox::valueChanged, this, [this, i](double v) {
             if (selected < 0) return;
             const auto before = scene;
-            scene.shapes[selected].tracks[i][frame] = {v, interp()};
+            scene.shapes[selected].tracks[i][frame] = key(v);
             commit(before, "Set key");
         });
     }
     form->addRow("Easing for new keys", interpBox);
+    auto* handles = new QHBoxLayout;
+    for (int i = 0; i < 4; ++i) {
+        auto* f = handleBoxes[i] = new QDoubleSpinBox;
+        f->setRange(i % 2 ? -2 : 0, i % 2 ? 3 : 1);
+        f->setSingleStep(0.05);
+        f->setValue(aas::Key{}.handles[i]);
+        f->setEnabled(false);
+        handles->addWidget(f);
+    }
+    form->addRow("x1 y1 x2 y2", handles);
+    connect(interpBox, &QComboBox::currentIndexChanged, this, [this](int i) {
+        for (auto* f : handleBoxes) f->setEnabled(i == int(aas::Interp::Bezier));
+    });
+    auto* apply = new QPushButton("Apply easing to keys at this frame");
+    form->addRow(apply);
+    connect(apply, &QPushButton::clicked, this, [this] {
+        if (selected < 0) return;
+        const auto before = scene;
+        bool changed = false;
+        auto& s = scene.shapes[selected];
+        const auto ease = [&](aas::Track& t) {
+            const auto it = t.find(frame);
+            if (it == t.end()) return;
+            it->second = key(it->second.value);
+            changed = true;
+        };
+        for (auto& t : s.tracks) ease(t);
+        for (auto& t : s.rgb) ease(t);
+        if (changed) commit(before, "Easing");
+    });
+    auto* colorKey = new QPushButton("Set color key…");
+    form->addRow(colorKey);
+    connect(colorKey, &QPushButton::clicked, this, [this] {
+        if (selected < 0) return;
+        const auto c = QColorDialog::getColor(scene.shapes[selected].colorAt(frame), this);
+        if (c.isValid()) keyColor(c);
+    });
     auto* removeKey = new QPushButton("Remove keys at this frame");
     form->addRow(removeKey);
     connect(removeKey, &QPushButton::clicked, this, [this] {
@@ -58,6 +95,7 @@ MainWindow::MainWindow() {
         const auto before = scene;
         size_t n = 0;
         for (auto& t : scene.shapes[selected].tracks) n += t.erase(frame);
+        for (auto& t : scene.shapes[selected].rgb) n += t.erase(frame);
         if (n) commit(before, "Remove keys");
     });
     dock("Properties", Qt::RightDockWidgetArea, props);
@@ -113,8 +151,9 @@ MainWindow::MainWindow() {
     });
     edit->addAction("Fill color…", this, [this] {
         if (selected < 0) return;
-        const auto c = QColorDialog::getColor(scene.shapes[selected].color, this);
+        const auto c = QColorDialog::getColor(scene.shapes[selected].colorAt(frame), this);
         if (!c.isValid()) return;
+        if (!scene.shapes[selected].rgb[0].empty()) return keyColor(c);  // animated: key it
         const auto before = scene;
         scene.shapes[selected].color = c;
         commit(before, "Color");
@@ -150,7 +189,19 @@ MainWindow::MainWindow() {
     refresh();
 }
 
-aas::Interp MainWindow::interp() const { return aas::Interp(interpBox->currentIndex()); }
+aas::Key MainWindow::key(double value) const {
+    aas::Key k{value, aas::Interp(interpBox->currentIndex())};
+    for (int i = 0; i < 4; ++i) k.handles[i] = handleBoxes[i]->value();
+    return k;
+}
+
+void MainWindow::keyColor(const QColor& c) {
+    const auto before = scene;
+    auto& rgb = scene.shapes[selected].rgb;
+    const int channels[] = {c.red(), c.green(), c.blue()};
+    for (int i = 0; i < 3; ++i) rgb[i][frame] = key(channels[i]);
+    commit(before, "Color key");
+}
 
 void MainWindow::commit(const aas::Scene& before, const QString& what) {
     history.push(new Edit(*this, before, what));
@@ -174,6 +225,7 @@ void MainWindow::refresh() {
         fields[i]->setValue(scene.shapes[selected].at(aas::Prop(i), frame));
         keyed |= scene.shapes[selected].tracks[i].count(frame) > 0;
     }
+    if (selected >= 0) keyed |= scene.shapes[selected].rgb[0].count(frame) > 0;
     frameLabel->setText(QString("Frame %1 / %2%3").arg(frame).arg(scene.frames - 1).arg(keyed ? " (key)" : ""));
     canvas->update();
 }

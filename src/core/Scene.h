@@ -9,11 +9,16 @@
 #include <vector>
 
 namespace aas {
-enum class Interp { Constant, Linear, EaseIn, EaseOut, EaseInOut };
+enum class Interp { Constant, Linear, EaseIn, EaseOut, EaseInOut, Bezier };
 enum Prop { X, Y, Rotation, Scale, Opacity, PropCount };
 inline constexpr std::array<double, PropCount> kDefaults{0, 0, 0, 1, 1};
 
-struct Key { double value; Interp interp; };  // interp shapes the segment after the key
+using Handles = std::array<double, 4>;  // x1, y1, x2, y2; x stays in 0..1
+struct Key {
+    double value;
+    Interp interp;
+    Handles handles{0.42, 0, 0.58, 1};
+};  // interp shapes the segment after the key
 using Track = std::map<int, Key>;
 
 struct Shape {
@@ -23,7 +28,9 @@ struct Shape {
     QSizeF size{100, 100};
     std::array<Track, PropCount> tracks;
     QPolygonF stroke;  // freehand line around the origin; empty for solid shapes
+    std::array<Track, 3> rgb;  // color keys; empty means the fixed color
     double at(Prop p, int frame) const;
+    QColor colorAt(int frame) const;
     QTransform transform(int frame) const;
 };
 

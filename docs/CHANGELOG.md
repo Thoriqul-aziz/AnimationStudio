@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.4.0
+- Color keys, custom Bezier easing; project format version 3 (older files open).
 ## 0.3.0
 - Pencil tool; project format version 2 (version 1 still opens).
 ## 0.2.0
