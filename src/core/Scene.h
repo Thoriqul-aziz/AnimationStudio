@@ -2,6 +2,7 @@
 #include "core/Result.h"
 #include <QColor>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPolygonF>
 #include <array>
 #include <functional>
@@ -22,7 +23,14 @@ struct Key {
 };  // interp shapes the segment after the key
 using Track = std::map<int, Key>;
 
+struct Node { QPointF p, in, out; };  // handles are offsets from p
+
 struct Shape {
+    std::vector<Node> nodes;  // Bezier path when not empty
+    bool closed = false;
+    QPainterPath path() const;
+    QRectF localRect() const;
+    bool insertNode(const QPointF& near, double tolerance);  // keeps the curve
     QString name;
     bool ellipse = false;
     bool group = false;

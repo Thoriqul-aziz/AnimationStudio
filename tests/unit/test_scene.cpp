@@ -164,6 +164,35 @@ private slots:
         sc.remove(g);
         QVERIFY(sc.shapes.empty());
     }
+    void penDrawEditSave() {
+        MainWindow w;
+        w.show();
+        auto* c = static_cast<Canvas*>(w.centralWidget());
+        const auto at = [&](int x, int y) { return c->view().map(QPoint(x, y)); };
+        w.tool = MainWindow::Pen;
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(200, 200));
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(600, 200));
+        QTest::keyClick(c, Qt::Key_Return);
+        QCOMPARE(w.scene.shapes.size(), size_t(1));
+        w.tool = MainWindow::Select;
+        const QPoint from = at(600, 200), to = at(600, 400);
+        QTest::mousePress(c, Qt::LeftButton, {}, from);
+        QMouseEvent move(QEvent::MouseMove, to, c->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(c, &move);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, to);
+        Shape s = w.scene.shapes[0];
+        QVERIFY(std::abs(s.nodes[1].p.y() - s.nodes[0].p.y() - 200) < 5);
+        const QPointF middle = s.path().pointAtPercent(0.5);
+        QVERIFY(s.insertNode(middle, 2));
+        QCOMPARE(s.nodes.size(), size_t(3));
+        QVERIFY(QLineF(s.nodes[1].p, middle).length() < 3);
+        QTemporaryDir dir;
+        QVERIFY(save(w.scene, dir.filePath("p.animproj")));
+        const auto r = load(dir.filePath("p.animproj"));
+        QVERIFY(r);
+        QCOMPARE(r.value().shapes[0].path(), w.scene.shapes[0].path());
+        w.history.setClean();
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

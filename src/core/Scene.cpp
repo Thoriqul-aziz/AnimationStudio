@@ -53,6 +53,50 @@ QColor Shape::colorAt(int frame) const {
     return QColor(channel(0, color.red()), channel(1, color.green()), channel(2, color.blue()), color.alpha());
 }
 
+QPainterPath Shape::path() const {
+    QPainterPath path;
+    if (nodes.empty()) return path;
+    path.moveTo(nodes[0].p);
+    const size_t n = nodes.size();
+    for (size_t i = 1; i < n + closed; ++i) {
+        const Node &a = nodes[i - 1], &b = nodes[i % n];
+        path.cubicTo(a.p + a.out, b.p + b.in, b.p);
+    }
+    if (closed) path.closeSubpath();
+    return path;
+}
+
+QRectF Shape::localRect() const {
+    if (!nodes.empty()) return path().boundingRect().adjusted(-3, -3, 3, 3);
+    return {QPointF(-size.width() / 2, -size.height() / 2), size};
+}
+
+bool Shape::insertNode(const QPointF& near, double tolerance) {
+    const size_t n = nodes.size();
+    const auto mix = [](QPointF a, QPointF b, double t) { return a + (b - a) * t; };
+    size_t best = 0;
+    double bestT = 0, bestD = tolerance;
+    for (size_t i = 0; n > 1 && i < n - 1 + closed; ++i) {
+        const Node &a = nodes[i], &b = nodes[(i + 1) % n];
+        for (int k = 1; k < 200; ++k) {
+            const double t = k / 200.0, v = 1 - t;
+            const QPointF q = v * v * v * a.p + 3 * v * v * t * (a.p + a.out)
+                + 3 * v * t * t * (b.p + b.in) + t * t * t * b.p;
+            const double d = QLineF(q, near).length();
+            if (d < bestD) { bestD = d; best = i; bestT = t; }
+        }
+    }
+    if (bestT == 0) return false;
+    Node &a = nodes[best], &b = nodes[(best + 1) % n];
+    const QPointF p1 = a.p + a.out, p2 = b.p + b.in;
+    const QPointF q = mix(a.p, p1, bestT), r = mix(p1, p2, bestT), s = mix(p2, b.p, bestT);
+    const QPointF d = mix(q, r, bestT), e = mix(r, s, bestT), f = mix(d, e, bestT);
+    a.out = q - a.p;
+    b.in = s - b.p;
+    nodes.insert(nodes.begin() + best + 1, {f, d - f, e - f});
+    return true;
+}
+
 std::set<int> Shape::keyFrames() const {
     std::set<int> frames;
     for (const auto& t : tracks) for (const auto& [f, k] : t) frames.insert(f);
@@ -103,8 +147,7 @@ double Scene::opacity(int i, int frame) const {
 }
 QRectF Scene::bounds(int i, int frame) const {
     const auto& s = shapes[i];
-    if (!s.group)
-        return world(i, frame).mapRect(QRectF(QPointF(-s.size.width() / 2, -s.size.height() / 2), s.size));
+    if (!s.group) return world(i, frame).mapRect(s.localRect());
     QRectF r;
     for (int j = 0; j < i; ++j)
         if (parentIndex(j) == i) r = r.united(bounds(j, frame));
@@ -157,7 +200,10 @@ void paint(QPainter& p, const Scene& scene, int frame) {
         p.setPen(Qt::NoPen);
         p.setBrush(s.colorAt(frame));
         const QRectF r(QPointF(-s.size.width() / 2, -s.size.height() / 2), s.size);
-        if (!s.stroke.isEmpty()) {
+        if (!s.nodes.empty()) {
+            if (s.closed) p.drawPath(s.path());
+            else p.strokePath(s.path(), QPen(s.colorAt(frame), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        } else if (!s.stroke.isEmpty()) {
             p.setBrush(Qt::NoBrush);
             p.setPen(QPen(s.colorAt(frame), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             p.drawPolyline(s.stroke);
@@ -202,12 +248,15 @@ Result<bool> save(const Scene& scene, const QString& path) {
         const QJsonArray rgb{toJson(s.rgb[0]), toJson(s.rgb[1]), toJson(s.rgb[2])};
         QJsonArray stroke;
         for (const auto& pt : s.stroke) stroke.append(QJsonArray{pt.x(), pt.y()});
-        shapes.append(QJsonObject{{"group", s.group}, {"id", s.id}, {"parent", s.parent},
+        QJsonArray nodes;
+        for (const auto& n : s.nodes)
+            nodes.append(QJsonArray{n.p.x(), n.p.y(), n.in.x(), n.in.y(), n.out.x(), n.out.y()});
+        shapes.append(QJsonObject{{"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
             {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
             {"h", s.size.height()}, {"tracks", tracks}});
     }
-    const QJsonObject root{{"version", 4}, {"width", scene.width}, {"height", scene.height},
+    const QJsonObject root{{"version", 5}, {"width", scene.width}, {"height", scene.height},
         {"fps", scene.fps}, {"frames", scene.frames}, {"shapes", shapes}};
     QSaveFile file(path);  // atomic: the old file survives a failed write
     const auto data = QJsonDocument(root).toJson();
@@ -226,7 +275,7 @@ Result<Scene> load(const QString& path) {
     sc.fps = root["fps"].toInt();
     sc.frames = root["frames"].toInt();
     const auto in = [](int v, int max) { return v >= 1 && v <= max; };
-    if (!in(root["version"].toInt(), 4) || !in(sc.width, 8192) || !in(sc.height, 8192)
+    if (!in(root["version"].toInt(), 5) || !in(sc.width, 8192) || !in(sc.height, 8192)
         || !in(sc.fps, 240) || !in(sc.frames, 100000))
         return Result<Scene>::fail("Not a supported project");
     for (const auto& v : root["shapes"].toArray()) {
@@ -235,6 +284,13 @@ Result<Scene> load(const QString& path) {
         s.name = o["name"].toString();
         s.ellipse = o["ellipse"].toBool();
         s.group = o["group"].toBool();
+        s.closed = o["closed"].toBool();
+        for (const auto& value : o["nodes"].toArray()) {
+            const auto n = value.toArray();
+            if (n.size() != 6) return Result<Scene>::fail("Damaged path: " + s.name);
+            s.nodes.push_back({{n[0].toDouble(), n[1].toDouble()}, {n[2].toDouble(), n[3].toDouble()},
+                               {n[4].toDouble(), n[5].toDouble()}});
+        }
         s.id = o["id"].toInt();
         s.parent = o["parent"].toInt();
         s.pivot = {o["px"].toDouble(), o["py"].toDouble()};

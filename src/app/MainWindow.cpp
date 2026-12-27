@@ -197,9 +197,13 @@ MainWindow::MainWindow() {
     auto* bar = addToolBar("Tools");
     bar->setObjectName("Tools");
     auto* group = new QActionGroup(this);
-    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil"};
-    for (int i = 0; i < 4; ++i) {
-        auto* a = group->addAction(bar->addAction(tools[i], this, [this, i] { tool = Tool(i); }));
+    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil", "Pen"};
+    for (int i = 0; i < 5; ++i) {
+        auto* a = group->addAction(bar->addAction(tools[i], this, [this, i] {
+            canvas->finishPen(false);
+            tool = Tool(i);
+            canvas->update();
+        }));
         a->setCheckable(true);
         a->setChecked(i == 0);
     }
@@ -266,6 +270,7 @@ void MainWindow::refresh() {
 
 void MainWindow::reset(aas::Scene next, const QString& path) {
     stop();
+    canvas->cancelPen();
     scene = std::move(next);
     filePath = path;
     frame = 0;
@@ -283,6 +288,7 @@ bool MainWindow::openFile(const QString& path) {
 }
 
 bool MainWindow::saveFile(bool askPath) {
+    canvas->finishPen(false);  // include a path still being drawn
     QString path = filePath;
     if (askPath || path.isEmpty()) {
         QFileDialog d(this, "Save", {}, "Projects (*.animproj)");

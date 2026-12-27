@@ -5,7 +5,23 @@
 
 class Canvas : public QWidget {
 public:
-    explicit Canvas(MainWindow& w) : win(w) { setMinimumSize(400, 225); }
+    explicit Canvas(MainWindow& w) : win(w) { setMinimumSize(400, 225); setFocusPolicy(Qt::StrongFocus); }
+    void cancelPen() { draft = {}; penDown = false; update(); }
+    void finishPen(bool closed) {
+        if (draft.nodes.size() < 2) return cancelPen();
+        aas::Shape s = draft;
+        cancelPen();
+        s.closed = closed && s.nodes.size() > 2;
+        const QPointF centre = s.path().boundingRect().center();
+        for (auto& n : s.nodes) n.p -= centre;
+        s.name = QString("Path %1").arg(win.scene.shapes.size() + 1);
+        s.tracks[aas::X][win.frame] = win.key(centre.x());
+        s.tracks[aas::Y][win.frame] = win.key(centre.y());
+        const auto old = win.scene;
+        win.scene.shapes.push_back(s);
+        win.selected = int(win.scene.shapes.size()) - 1;
+        win.commit(old, "Pen path");
+    }
     QTransform view() const {
         const auto& s = win.scene;
         const double k = zoom * std::min(double(width()) / s.width, double(height()) / s.height);
@@ -19,6 +35,7 @@ protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setTransform(view());
+        const QTransform toScreen = p.transform();
         const QRectF page(0, 0, win.scene.width, win.scene.height);
         p.fillRect(page, Qt::white);
         p.setClipRect(page);
@@ -31,9 +48,36 @@ protected:
             if (s.group) p.drawRect(win.scene.bounds(win.selected, win.frame));
             else {
                 p.setTransform(win.scene.world(win.selected, win.frame), true);
-                p.drawRect(QRectF(QPointF(-s.size.width() / 2, -s.size.height() / 2), s.size));
+                p.drawRect(s.localRect());
+                if (win.tool == MainWindow::Select) drawNodes(p);
             }
         }
+        if (!draft.nodes.empty()) {
+            p.setTransform(toScreen);
+            p.setClipping(false);
+            p.strokePath(draft.path(), QPen(Qt::darkBlue, 0));
+            p.setBrush(Qt::darkBlue);
+            for (const auto& n : draft.nodes) p.drawEllipse(n.p, 4, 4);
+        }
+    }
+    void keyPressEvent(QKeyEvent* e) override {
+        if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) finishPen(false);
+        else if (e->key() == Qt::Key_Escape) cancelPen();
+        else QWidget::keyPressEvent(e);
+    }
+    void mouseDoubleClickEvent(QMouseEvent* e) override {
+        if (e->button() != Qt::LeftButton) return;
+        if (win.tool == MainWindow::Pen) return finishPen(false);
+        if (win.tool != MainWindow::Select || !path()) return;
+        const auto old = win.scene;
+        auto& s = *path();
+        const auto [node, part] = hit(e->position());
+        if (node >= 0 && part == 0) {
+            if (s.nodes.size() <= 2) return;
+            s.nodes.erase(s.nodes.begin() + node);
+        } else if (!s.insertNode(toLocal(e->position()), 8 / view().m11())) return;
+        dragging = false;
+        win.commit(old, "Edit points");
     }
     void mousePressEvent(QMouseEvent* e) override {
         last = e->position();
@@ -41,14 +85,23 @@ protected:
         win.stop();
         before = win.scene;
         start = view().inverted().map(e->position());
+        if (win.tool == MainWindow::Pen) {
+            if (draft.nodes.size() > 2
+                && QLineF(view().map(draft.nodes[0].p), e->position()).length() < 8) return finishPen(true);
+            draft.nodes.push_back({start, {}, {}});
+            penDown = true;
+            return update();
+        }
         dragging = true;
+        std::tie(editNode, editPart) = win.tool == MainWindow::Select ? hit(e->position()) : std::pair(-1, 0);
+        if (editNode >= 0) return;
         auto& shapes = win.scene.shapes;
         if (win.tool == MainWindow::Select) {
             win.selected = -1;
             for (int i = int(shapes.size()) - 1; i >= 0 && win.selected < 0; --i) {
                 const auto& s = shapes[i];
                 const QPointF local = win.scene.world(i, win.frame).inverted().map(start);
-                if (!s.group && std::abs(local.x()) <= s.size.width() / 2 && std::abs(local.y()) <= s.size.height() / 2)
+                if (!s.group && s.localRect().contains(local))
                     win.selected = i;
             }
             // A click picks the outermost group; Alt-click picks the shape itself.
@@ -69,7 +122,26 @@ protected:
     }
     void mouseMoveEvent(QMouseEvent* e) override {
         if (e->buttons() & Qt::MiddleButton) { pan += e->position() - last; last = e->position(); update(); }
+        if (penDown) {
+            auto& n = draft.nodes.back();
+            n.out = view().inverted().map(e->position()) - n.p;
+            n.in = -n.out;
+            return update();
+        }
         if (!dragging || win.selected < 0) return;
+        if (editNode >= 0 && path()) {
+            auto& n = path()->nodes[editNode];
+            const QPointF local = toLocal(e->position());
+            if (editPart == 0) n.p = local;
+            else {
+                (editPart == 1 ? n.in : n.out) = local - n.p;
+                // Handles stay mirrored unless Alt is held.
+                if (!(e->modifiers() & Qt::AltModifier))
+                    (editPart == 1 ? n.out : n.in) = n.p - local;
+            }
+            moved = true;
+            return win.refresh();
+        }
         const QPointF now = view().inverted().map(e->position());
         auto& s = win.scene.shapes[win.selected];
         const int up = win.scene.parentIndex(win.selected);
@@ -92,6 +164,7 @@ protected:
         win.refresh();
     }
     void mouseReleaseEvent(QMouseEvent* e) override {
+        penDown = false;
         if (e->button() != Qt::LeftButton || !dragging) return;
         dragging = false;
         if (moved) win.commit(before, win.tool == MainWindow::Select ? "Move" : "Draw");
@@ -103,6 +176,43 @@ protected:
         update();
     }
 private:
+    aas::Shape* path() const {
+        if (win.selected < 0 || win.scene.shapes[win.selected].nodes.empty()) return nullptr;
+        return &win.scene.shapes[win.selected];
+    }
+    QPointF toLocal(QPointF screen) const {
+        return (win.scene.world(win.selected, win.frame) * view()).inverted().map(screen);
+    }
+    std::pair<int, int> hit(QPointF screen) const {  // node index, part: 0 point, 1 in, 2 out
+        if (const auto* s = path()) {
+            const QTransform t = win.scene.world(win.selected, win.frame) * view();
+            const auto near = [&](QPointF q) { return QLineF(t.map(q), screen).length() < 7; };
+            for (int i = 0; i < int(s->nodes.size()); ++i) {
+                const auto& n = s->nodes[i];
+                if (!n.in.isNull() && near(n.p + n.in)) return {i, 1};
+                if (!n.out.isNull() && near(n.p + n.out)) return {i, 2};
+                if (near(n.p)) return {i, 0};
+            }
+        }
+        return {-1, 0};
+    }
+    void drawNodes(QPainter& p) const {
+        const auto* s = path();
+        if (!s) return;
+        const double r = 4 / (view().m11() * std::max(0.01, s->at(aas::Scale, win.frame)));
+        p.setPen(QPen(Qt::darkBlue, 0));
+        for (const auto& n : s->nodes) {
+            p.drawLine(n.p + n.in, n.p + n.out);
+            p.setBrush(Qt::white);
+            p.drawEllipse(n.p + n.in, r * 0.7, r * 0.7);
+            p.drawEllipse(n.p + n.out, r * 0.7, r * 0.7);
+            p.setBrush(Qt::darkBlue);
+            p.drawRect(QRectF(n.p - QPointF(r, r), QSizeF(2 * r, 2 * r)));
+        }
+    }
+    aas::Shape draft;
+    bool penDown = false;
+    int editNode = -1, editPart = 0;
     MainWindow& win;
     aas::Scene before;
     QPolygonF raw;

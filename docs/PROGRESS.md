@@ -7,6 +7,8 @@
 | Color and Bezier keys | Model and file tested on Linux; their controls not tested |
 | Track timeline: select, drag keys | Tested on Linux |
 | Groups | Model and file tested on Linux; menu and canvas selection not tested |
+| Bezier pen: draw and move points | Tested on Linux |
+| Bezier handles, close path, add/delete point by mouse | Implemented, not tested |
 | Zoom/pan | Implemented, not tested |
 | Logging with secret redaction | Tested on Linux |
 | Windows build, CI | Written, never run |
