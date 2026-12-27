@@ -33,6 +33,7 @@ MainWindow::MainWindow() {
         d->setWidget(w);
         addDockWidget(area, d);
     };
+    layers->setSelectionMode(QAbstractItemView::ExtendedSelection);
     dock("Layers", Qt::LeftDockWidgetArea, layers);
 
     auto* props = new QWidget;
@@ -154,9 +155,26 @@ MainWindow::MainWindow() {
     edit->addAction("Delete shape", QKeySequence::Delete, this, [this] {
         if (selected < 0) return;
         const auto before = scene;
-        scene.shapes.erase(scene.shapes.begin() + selected);
+        scene.remove(selected);
         selected = -1;
         commit(before, "Delete");
+    });
+    edit->addAction("Group", QKeySequence("Ctrl+G"), this, [this] {
+        std::set<int> members;
+        for (auto* item : layers->selectedItems())
+            members.insert(int(scene.shapes.size()) - 1 - layers->row(item));
+        const auto before = scene;
+        const int made = scene.group(members, frame);
+        if (made < 0) return statusBar()->showMessage("Select layers from the same group", 5000);
+        selected = made;
+        commit(before, "Group");
+    });
+    edit->addAction("Ungroup", QKeySequence("Ctrl+Shift+G"), this, [this] {
+        const auto before = scene;
+        if (!scene.ungroup(selected))
+            return statusBar()->showMessage("Select a group with no keyframes to ungroup", 5000);
+        selected = -1;
+        commit(before, "Ungroup");
     });
     edit->addAction("Fill color…", this, [this] {
         if (selected < 0) return;
@@ -221,9 +239,14 @@ void MainWindow::refresh() {
     if (selected >= n) selected = -1;
     frame = std::min(frame, scene.frames - 1);
     const QSignalBlocker a(layers), b(slider);
-    layers->clear();
-    for (int i = n - 1; i >= 0; --i) layers->addItem(scene.shapes[i].name);
-    layers->setCurrentRow(selected < 0 ? -1 : n - 1 - selected);
+    QStringList names;
+    for (int i = n - 1; i >= 0; --i) names << QString(2 * scene.depth(i), ' ') + scene.shapes[i].name;
+    bool same = layers->count() == n;
+    for (int r = 0; same && r < n; ++r) same = layers->item(r)->text() == names[r];
+    if (!same) { layers->clear(); layers->addItems(names); }  // else keep the multi-selection
+    const int current = selected < 0 ? -1 : n - 1 - selected;
+    if (!same || layers->currentRow() != current) layers->setCurrentRow(current);
+    if (current < 0) layers->clearSelection();  // no stale members for Group
     slider->setRange(0, scene.frames - 1);
     slider->setValue(frame);
     bool keyed = false;

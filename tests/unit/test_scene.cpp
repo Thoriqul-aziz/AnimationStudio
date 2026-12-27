@@ -138,6 +138,32 @@ private slots:
         QCOMPARE(w.scene.shapes[0].keyFrames(), (std::set<int>{0, 10}));
         w.history.setClean();
     }
+    void groups() {
+        Scene sc;
+        for (int x : {100, 300}) {
+            Shape s;
+            s.tracks[X] = {{0, {double(x), Interp::Linear}}};
+            sc.shapes.push_back(s);
+        }
+        const auto before = sc.bounds(0, 0);
+        const int g = sc.group({0, 1}, 0);
+        QCOMPARE(g, 2);
+        QCOMPARE(sc.bounds(0, 0), before);  // grouping changes nothing visible
+        sc.shapes[g].tracks[X] = {{0, {50, Interp::Linear}}};
+        QCOMPARE(sc.bounds(0, 0), before.translated(50, 0));
+        QVERIFY(!sc.ungroup(g));
+        QTemporaryDir dir;
+        QVERIFY(save(sc, dir.filePath("g.animproj")));
+        const auto r = load(dir.filePath("g.animproj"));
+        QVERIFY(r);
+        QCOMPARE(r.value().bounds(g, 0), sc.bounds(g, 0));
+        Scene flat = sc;
+        flat.shapes[g].tracks[X].clear();
+        QVERIFY(flat.ungroup(g));
+        QCOMPARE(flat.bounds(0, 0), before);
+        sc.remove(g);
+        QVERIFY(sc.shapes.empty());
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

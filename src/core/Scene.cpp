@@ -73,18 +73,87 @@ bool Shape::moveKeys(int from, int to) {
 
 QTransform Shape::transform(int frame) const {
     QTransform t;
-    t.translate(at(X, frame), at(Y, frame));
+    t.translate(pivot.x() + at(X, frame), pivot.y() + at(Y, frame));
     t.rotate(at(Rotation, frame));
     t.scale(at(Scale, frame), at(Scale, frame));
+    t.translate(-pivot.x(), -pivot.y());
     return t;
+}
+
+int Scene::parentIndex(int i) const {
+    if (shapes[i].parent)
+        for (int j = i + 1; j < int(shapes.size()); ++j)
+            if (shapes[j].id == shapes[i].parent && shapes[j].group) return j;
+    return -1;
+}
+int Scene::depth(int i) const {
+    int d = 0;
+    while ((i = parentIndex(i)) >= 0) ++d;
+    return d;
+}
+QTransform Scene::world(int i, int frame) const {
+    QTransform t = shapes[i].transform(frame);
+    while ((i = parentIndex(i)) >= 0) t *= shapes[i].transform(frame);
+    return t;
+}
+double Scene::opacity(int i, int frame) const {
+    double o = 1;
+    for (; i >= 0; i = parentIndex(i)) o *= std::min(shapes[i].at(Opacity, frame), 1.0);
+    return o;
+}
+QRectF Scene::bounds(int i, int frame) const {
+    const auto& s = shapes[i];
+    if (!s.group)
+        return world(i, frame).mapRect(QRectF(QPointF(-s.size.width() / 2, -s.size.height() / 2), s.size));
+    QRectF r;
+    for (int j = 0; j < i; ++j)
+        if (parentIndex(j) == i) r = r.united(bounds(j, frame));
+    return r;
+}
+int Scene::group(const std::set<int>& members, int frame) {
+    if (members.empty() || *members.begin() < 0 || *members.rbegin() >= int(shapes.size())) return -1;
+    const int parent = shapes[*members.begin()].parent;
+    int next = 1, number = 1;
+    for (const auto& s : shapes) { next = std::max(next, s.id + 1); number += s.group; }
+    Shape g;
+    g.group = true;
+    g.id = next;
+    g.parent = parent;
+    g.name = QString("Group %1").arg(number);
+    QRectF area;
+    for (int i : members) {
+        if (shapes[i].parent != parent) return -1;  // only siblings
+        area = area.united(bounds(i, frame));
+    }
+    // The pivot lives in the parent's coordinates.
+    const int p = parentIndex(*members.begin());
+    g.pivot = p < 0 ? area.center() : world(p, frame).inverted().map(area.center());
+    for (int i : members) shapes[i].parent = g.id;
+    const int at = *members.rbegin() + 1;
+    shapes.insert(shapes.begin() + at, g);
+    return at;
+}
+bool Scene::ungroup(int i) {
+    if (i < 0 || !shapes[i].group || !shapes[i].keyFrames().empty()) return false;
+    for (int j = 0; j < i; ++j)
+        if (shapes[j].parent == shapes[i].id) shapes[j].parent = shapes[i].parent;
+    shapes.erase(shapes.begin() + i);
+    return true;
+}
+void Scene::remove(int i) {
+    for (int j = i - 1; j >= 0; --j)
+        if (parentIndex(j) == i) { remove(j); --i; }
+    shapes.erase(shapes.begin() + i);
 }
 
 void paint(QPainter& p, const Scene& scene, int frame) {
     p.setRenderHint(QPainter::Antialiasing);
-    for (const auto& s : scene.shapes) {
+    for (int i = 0; i < int(scene.shapes.size()); ++i) {
+        const auto& s = scene.shapes[i];
+        if (s.group) continue;
         p.save();
-        p.setTransform(s.transform(frame), true);
-        p.setOpacity(s.at(Opacity, frame));
+        p.setTransform(scene.world(i, frame), true);
+        p.setOpacity(scene.opacity(i, frame));
         p.setPen(Qt::NoPen);
         p.setBrush(s.colorAt(frame));
         const QRectF r(QPointF(-s.size.width() / 2, -s.size.height() / 2), s.size);
@@ -133,11 +202,12 @@ Result<bool> save(const Scene& scene, const QString& path) {
         const QJsonArray rgb{toJson(s.rgb[0]), toJson(s.rgb[1]), toJson(s.rgb[2])};
         QJsonArray stroke;
         for (const auto& pt : s.stroke) stroke.append(QJsonArray{pt.x(), pt.y()});
-        shapes.append(QJsonObject{{"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
+        shapes.append(QJsonObject{{"group", s.group}, {"id", s.id}, {"parent", s.parent},
+            {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
             {"h", s.size.height()}, {"tracks", tracks}});
     }
-    const QJsonObject root{{"version", 3}, {"width", scene.width}, {"height", scene.height},
+    const QJsonObject root{{"version", 4}, {"width", scene.width}, {"height", scene.height},
         {"fps", scene.fps}, {"frames", scene.frames}, {"shapes", shapes}};
     QSaveFile file(path);  // atomic: the old file survives a failed write
     const auto data = QJsonDocument(root).toJson();
@@ -156,7 +226,7 @@ Result<Scene> load(const QString& path) {
     sc.fps = root["fps"].toInt();
     sc.frames = root["frames"].toInt();
     const auto in = [](int v, int max) { return v >= 1 && v <= max; };
-    if (!in(root["version"].toInt(), 3) || !in(sc.width, 8192) || !in(sc.height, 8192)
+    if (!in(root["version"].toInt(), 4) || !in(sc.width, 8192) || !in(sc.height, 8192)
         || !in(sc.fps, 240) || !in(sc.frames, 100000))
         return Result<Scene>::fail("Not a supported project");
     for (const auto& v : root["shapes"].toArray()) {
@@ -164,6 +234,10 @@ Result<Scene> load(const QString& path) {
         Shape s;
         s.name = o["name"].toString();
         s.ellipse = o["ellipse"].toBool();
+        s.group = o["group"].toBool();
+        s.id = o["id"].toInt();
+        s.parent = o["parent"].toInt();
+        s.pivot = {o["px"].toDouble(), o["py"].toDouble()};
         s.color = QColor(o["color"].toString());
         s.size = {o["w"].toDouble(), o["h"].toDouble()};
         for (const auto& pt : o["stroke"].toArray())
@@ -176,6 +250,12 @@ Result<Scene> load(const QString& path) {
         for (int i = 0; i < 3; ++i) good &= fromJson(o["rgb"].toArray()[i], s.rgb[i]);
         if (!good) return Result<Scene>::fail("Damaged keyframe in " + s.name);
         sc.shapes.push_back(std::move(s));
+    }
+    std::set<int> ids;
+    for (int i = 0; i < int(sc.shapes.size()); ++i) {
+        const auto& s = sc.shapes[i];
+        if ((s.id && !ids.insert(s.id).second) || (s.parent && sc.parentIndex(i) < 0))
+            return Result<Scene>::fail("Damaged group: " + s.name);
     }
     return Result<Scene>::ok(std::move(sc));
 }

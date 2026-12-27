@@ -25,10 +25,14 @@ protected:
         aas::paint(p, win.scene, win.frame);
         if (win.selected >= 0) {
             const auto& s = win.scene.shapes[win.selected];
-            p.setTransform(s.transform(win.frame), true);
             p.setOpacity(1);
             p.setPen(QPen(Qt::darkYellow, 0, Qt::DashLine));
-            p.drawRect(QRectF(QPointF(-s.size.width() / 2, -s.size.height() / 2), s.size));
+            p.setBrush(Qt::NoBrush);
+            if (s.group) p.drawRect(win.scene.bounds(win.selected, win.frame));
+            else {
+                p.setTransform(win.scene.world(win.selected, win.frame), true);
+                p.drawRect(QRectF(QPointF(-s.size.width() / 2, -s.size.height() / 2), s.size));
+            }
         }
     }
     void mousePressEvent(QMouseEvent* e) override {
@@ -43,10 +47,13 @@ protected:
             win.selected = -1;
             for (int i = int(shapes.size()) - 1; i >= 0 && win.selected < 0; --i) {
                 const auto& s = shapes[i];
-                const QPointF local = s.transform(win.frame).inverted().map(start);
-                if (std::abs(local.x()) <= s.size.width() / 2 && std::abs(local.y()) <= s.size.height() / 2)
+                const QPointF local = win.scene.world(i, win.frame).inverted().map(start);
+                if (!s.group && std::abs(local.x()) <= s.size.width() / 2 && std::abs(local.y()) <= s.size.height() / 2)
                     win.selected = i;
             }
+            // A click picks the outermost group; Alt-click picks the shape itself.
+            if (win.selected >= 0 && !(e->modifiers() & Qt::AltModifier))
+                for (int up; (up = win.scene.parentIndex(win.selected)) >= 0;) win.selected = up;
             if (win.selected >= 0)
                 origin = {shapes[win.selected].at(aas::X, win.frame), shapes[win.selected].at(aas::Y, win.frame)};
         } else {
@@ -65,7 +72,9 @@ protected:
         if (!dragging || win.selected < 0) return;
         const QPointF now = view().inverted().map(e->position());
         auto& s = win.scene.shapes[win.selected];
-        QPointF centre = origin + now - start;
+        const int up = win.scene.parentIndex(win.selected);
+        const QTransform inv = up < 0 ? QTransform() : win.scene.world(up, win.frame).inverted();
+        QPointF centre = origin + inv.map(now) - inv.map(start);
         if (win.tool == MainWindow::Pencil) {
             raw << now;
             const QRectF r = raw.boundingRect();

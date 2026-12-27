@@ -25,6 +25,9 @@ using Track = std::map<int, Key>;
 struct Shape {
     QString name;
     bool ellipse = false;
+    bool group = false;
+    int id = 0, parent = 0;  // 0 = none; a group sits above its children in the list
+    QPointF pivot;           // groups rotate and scale around this; X/Y are offsets
     QColor color{90, 160, 230};
     QSizeF size{100, 100};
     std::array<Track, PropCount> tracks;
@@ -41,6 +44,14 @@ struct Shape {
 struct Scene {
     int width = 1280, height = 720, fps = 24, frames = 48;
     std::vector<Shape> shapes;  // bottom to top
+    int parentIndex(int i) const;
+    int depth(int i) const;
+    QTransform world(int i, int frame) const;
+    double opacity(int i, int frame) const;
+    QRectF bounds(int i, int frame) const;  // canvas coordinates
+    int group(const std::set<int>& members, int frame);  // new index, or -1
+    bool ungroup(int i);  // refused while the group has keys
+    void remove(int i);   // a group takes its children with it
 };
 
 void paint(QPainter& painter, const Scene& scene, int frame);

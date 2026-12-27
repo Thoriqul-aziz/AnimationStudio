@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.6.0
+- Groups (Ctrl+G); project format version 4. Group opacity applies per child.
 ## 0.5.0
 - Track timeline with draggable keyframes.
 ## 0.4.0
