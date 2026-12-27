@@ -1,10 +1,47 @@
 #pragma once
+#include "core/Scene.h"
+#include <QElapsedTimer>
 #include <QMainWindow>
+#include <QTimer>
+#include <QUndoStack>
+
+class Canvas;
+class QComboBox;
+class QDoubleSpinBox;
+class QLabel;
+class QListWidget;
+class QSlider;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
+    enum Tool { Select, Rectangle, Ellipse };
     MainWindow();
+    // State shared with the canvas.
+    aas::Scene scene;
+    int frame = 0, selected = -1;
+    Tool tool = Select;
+    QUndoStack history;
+    aas::Interp interp() const;
+    void commit(const aas::Scene& before, const QString& what);
+    void refresh();
+    void stop() { timer.stop(); }
+    bool openFile(const QString& path);
 protected:
     void closeEvent(QCloseEvent* event) override;
+private:
+    bool maybeSave();
+    bool saveFile(bool askPath);
+    void reset(aas::Scene next, const QString& path);
+    void exportFrames();
+    Canvas* canvas;
+    QListWidget* layers;
+    QSlider* slider;
+    QLabel* frameLabel;
+    QComboBox* interpBox;
+    std::array<QDoubleSpinBox*, aas::PropCount> fields{};
+    QTimer timer;
+    QElapsedTimer clock;
+    int startFrame = 0;
+    QString filePath;
 };

@@ -1,3 +1,6 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.2.0
+- Phase 1 slice. Project is one .animproj JSON file (folder layout later).
+- Time model: integer frames and integer FPS for now.

@@ -1,7 +1,9 @@
 # Progress, 2026-12-28
 | Feature | Status |
 |---|---|
-| Window, dockable panels, saved layout | Implemented; launch checked on Linux offscreen, docking not tested |
+| Window, panels | Implemented; docking and layout restore not tested |
+| Draw, move, undo, keyframes, save/load | Tested on Linux |
+| Playback, PNG export, zoom/pan, property panel | Implemented, not tested |
 | Logging with secret redaction | Tested on Linux |
 | Windows build, CI | Written, never run |
 | Everything else | Planned |

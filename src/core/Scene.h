@@ -1,0 +1,35 @@
+#pragma once
+#include "core/Result.h"
+#include <QColor>
+#include <QPainter>
+#include <array>
+#include <map>
+#include <vector>
+
+namespace aas {
+enum class Interp { Constant, Linear, EaseIn, EaseOut, EaseInOut };
+enum Prop { X, Y, Rotation, Scale, Opacity, PropCount };
+inline constexpr std::array<double, PropCount> kDefaults{0, 0, 0, 1, 1};
+
+struct Key { double value; Interp interp; };  // interp shapes the segment after the key
+using Track = std::map<int, Key>;
+
+struct Shape {
+    QString name;
+    bool ellipse = false;
+    QColor color{90, 160, 230};
+    QSizeF size{100, 100};
+    std::array<Track, PropCount> tracks;
+    double at(Prop p, int frame) const;
+    QTransform transform(int frame) const;
+};
+
+struct Scene {
+    int width = 1280, height = 720, fps = 24, frames = 48;
+    std::vector<Shape> shapes;  // bottom to top
+};
+
+void paint(QPainter& painter, const Scene& scene, int frame);
+Result<bool> save(const Scene& scene, const QString& path);
+Result<Scene> load(const QString& path);
+}
