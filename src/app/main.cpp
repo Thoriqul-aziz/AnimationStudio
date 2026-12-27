@@ -9,7 +9,7 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     app.setOrganizationName("AIAnimationStudio");
     app.setApplicationName("AIAnimationStudio");
-    app.setApplicationVersion("0.2.0");
+    app.setApplicationVersion("0.3.0");
 
     const auto log = aas::log::install(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
     if (!log) qWarning("%s", qUtf8Printable(log.error()));

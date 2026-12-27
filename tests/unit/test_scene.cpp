@@ -1,5 +1,6 @@
 #include "app/Canvas.h"
 #include <QtTest>
+#include <QtWidgets>
 using namespace aas;
 
 class TestScene : public QObject {
@@ -51,6 +52,48 @@ private slots:
         p.end();
         QCOMPARE(image.pixelColor(600, 200), r.value().shapes[0].color);
         w.history.setClean();
+    }
+    void pencilStrokeSurvivesSave() {
+        MainWindow w;
+        w.show();
+        auto* c = static_cast<Canvas*>(w.centralWidget());
+        w.tool = MainWindow::Pencil;
+        const QPoint a = c->view().map(QPoint(100, 100)), b = c->view().map(QPoint(400, 100));
+        QTest::mousePress(c, Qt::LeftButton, {}, a);
+        QMouseEvent move(QEvent::MouseMove, b, c->mapToGlobal(b), Qt::NoButton, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(c, &move);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, b);
+        QCOMPARE(w.scene.shapes.size(), size_t(1));
+        QTemporaryDir dir;
+        QVERIFY(save(w.scene, dir.filePath("s.animproj")));
+        const auto r = load(dir.filePath("s.animproj"));
+        QVERIFY(r);
+        QCOMPARE(r.value().shapes[0].stroke.size(), 2);
+        w.history.setClean();
+    }
+    void propertyFieldAndPlayback() {
+        MainWindow w;
+        w.show();
+        w.scene.shapes.push_back({});
+        w.selected = 0;
+        w.refresh();
+        w.findChildren<QDoubleSpinBox*>().first()->setValue(50);
+        QCOMPARE(w.scene.shapes[0].at(X, 0), 50.0);
+        for (auto* button : w.findChildren<QPushButton*>())
+            if (button->text() == "Play / Stop") button->click();
+        QTRY_VERIFY(w.frame > 2);
+        w.stop();
+        w.history.setClean();
+    }
+    void exportsFrames() {
+        Scene s;
+        s.width = s.height = 16;
+        s.frames = 3;
+        QTemporaryDir dir;
+        QCOMPARE(exportPng(s, dir.path()).value(), 3);
+        QCOMPARE(QDir(dir.path()).entryList({"frame_*.png"}).size(), 3);
+        QCOMPARE(exportPng(s, dir.path(), [](int) { return false; }).value(), 1);
+        QVERIFY(!exportPng(s, dir.filePath("missing")));
     }
     void rejectsBadFile() {
         QTemporaryFile f;

@@ -52,8 +52,9 @@ protected:
         } else {
             aas::Shape s;
             s.ellipse = win.tool == MainWindow::Ellipse;
-            s.name = QString(s.ellipse ? "Ellipse %1" : "Rectangle %1").arg(shapes.size() + 1);
+            s.name = QString(win.tool == MainWindow::Pencil ? "Stroke %1" : s.ellipse ? "Ellipse %1" : "Rectangle %1").arg(shapes.size() + 1);
             s.size = {0, 0};
+            raw = QPolygonF{start};
             shapes.push_back(s);
             win.selected = int(shapes.size()) - 1;
         }
@@ -65,7 +66,13 @@ protected:
         const QPointF now = view().inverted().map(e->position());
         auto& s = win.scene.shapes[win.selected];
         QPointF centre = origin + now - start;
-        if (win.tool != MainWindow::Select) {
+        if (win.tool == MainWindow::Pencil) {
+            raw << now;
+            const QRectF r = raw.boundingRect();
+            centre = r.center();
+            s.size = r.size().expandedTo({6, 6});  // keeps flat lines selectable
+            s.stroke = raw.translated(-centre);
+        } else if (win.tool != MainWindow::Select) {
             const QRectF r = QRectF(start, now).normalized();
             s.size = r.size();
             centre = r.center();
@@ -89,6 +96,7 @@ protected:
 private:
     MainWindow& win;
     aas::Scene before;
+    QPolygonF raw;
     QPointF start, origin, last, pan;
     double zoom = 1;
     bool dragging = false, moved = false;

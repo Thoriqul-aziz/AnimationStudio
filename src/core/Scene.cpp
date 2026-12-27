@@ -1,4 +1,5 @@
 #include "core/Scene.h"
+#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -41,7 +42,12 @@ void paint(QPainter& p, const Scene& scene, int frame) {
         p.setPen(Qt::NoPen);
         p.setBrush(s.color);
         const QRectF r(QPointF(-s.size.width() / 2, -s.size.height() / 2), s.size);
-        if (s.ellipse) p.drawEllipse(r); else p.drawRect(r);
+        if (!s.stroke.isEmpty()) {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(s.color, 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPolyline(s.stroke);
+        } else if (s.ellipse) p.drawEllipse(r);
+        else p.drawRect(r);
         p.restore();
     }
 }
@@ -55,11 +61,13 @@ Result<bool> save(const Scene& scene, const QString& path) {
             for (const auto& [f, k] : t) keys.append(QJsonArray{f, k.value, int(k.interp)});
             tracks.append(keys);
         }
-        shapes.append(QJsonObject{{"name", s.name}, {"ellipse", s.ellipse},
+        QJsonArray stroke;
+        for (const auto& pt : s.stroke) stroke.append(QJsonArray{pt.x(), pt.y()});
+        shapes.append(QJsonObject{{"stroke", stroke},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
             {"h", s.size.height()}, {"tracks", tracks}});
     }
-    const QJsonObject root{{"version", 1}, {"width", scene.width}, {"height", scene.height},
+    const QJsonObject root{{"version", 2}, {"width", scene.width}, {"height", scene.height},
         {"fps", scene.fps}, {"frames", scene.frames}, {"shapes", shapes}};
     QSaveFile file(path);  // atomic: the old file survives a failed write
     const auto data = QJsonDocument(root).toJson();
@@ -78,9 +86,9 @@ Result<Scene> load(const QString& path) {
     sc.fps = root["fps"].toInt();
     sc.frames = root["frames"].toInt();
     const auto in = [](int v, int max) { return v >= 1 && v <= max; };
-    if (root["version"].toInt() != 1 || !in(sc.width, 8192) || !in(sc.height, 8192)
+    if ((root["version"].toInt() != 1 && root["version"].toInt() != 2) || !in(sc.width, 8192) || !in(sc.height, 8192)
         || !in(sc.fps, 240) || !in(sc.frames, 100000))
-        return Result<Scene>::fail("Not a valid version 1 project");
+        return Result<Scene>::fail("Not a supported project");
     for (const auto& v : root["shapes"].toArray()) {
         const auto o = v.toObject();
         Shape s;
@@ -88,6 +96,8 @@ Result<Scene> load(const QString& path) {
         s.ellipse = o["ellipse"].toBool();
         s.color = QColor(o["color"].toString());
         s.size = {o["w"].toDouble(), o["h"].toDouble()};
+        for (const auto& pt : o["stroke"].toArray())
+            s.stroke << QPointF(pt.toArray()[0].toDouble(), pt.toArray()[1].toDouble());
         const auto tracks = o["tracks"].toArray();
         if (tracks.size() != PropCount || !s.color.isValid())
             return Result<Scene>::fail("Damaged shape: " + s.name);
@@ -102,5 +112,22 @@ Result<Scene> load(const QString& path) {
         sc.shapes.push_back(std::move(s));
     }
     return Result<Scene>::ok(std::move(sc));
+}
+
+Result<int> exportPng(const Scene& scene, const QString& directory,
+                      const std::function<bool(int)>& keepGoing) {
+    int f = 0;
+    while (f < scene.frames) {
+        QImage image(scene.width, scene.height, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter p(&image);
+        paint(p, scene, f);
+        p.end();
+        const auto path = QDir(directory).filePath(QString("frame_%1.png").arg(f, 5, 10, QChar('0')));
+        if (!image.save(path)) return Result<int>::fail("Cannot write " + path);
+        ++f;
+        if (keepGoing && !keepGoing(f)) break;
+    }
+    return Result<int>::ok(f);
 }
 }

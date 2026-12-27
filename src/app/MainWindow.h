@@ -15,7 +15,7 @@ class QSlider;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    enum Tool { Select, Rectangle, Ellipse };
+    enum Tool { Select, Rectangle, Ellipse, Pencil };
     MainWindow();
     // State shared with the canvas.
     aas::Scene scene;

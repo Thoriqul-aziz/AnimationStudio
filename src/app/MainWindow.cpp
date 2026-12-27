@@ -131,8 +131,8 @@ MainWindow::MainWindow() {
     auto* bar = addToolBar("Tools");
     bar->setObjectName("Tools");
     auto* group = new QActionGroup(this);
-    const char* tools[] = {"Select", "Rectangle", "Ellipse"};
-    for (int i = 0; i < 3; ++i) {
+    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil"};
+    for (int i = 0; i < 4; ++i) {
         auto* a = group->addAction(bar->addAction(tools[i], this, [this, i] { tool = Tool(i); }));
         a->setCheckable(true);
         a->setChecked(i == 0);
@@ -227,16 +227,11 @@ void MainWindow::exportFrames() {
         && QMessageBox::question(this, "Export", "Overwrite existing frames?") != QMessageBox::Yes) return;
     QProgressDialog progress("Rendering…", "Cancel", 0, scene.frames, this);
     progress.setWindowModality(Qt::WindowModal);
-    for (int f = 0; f < scene.frames && !progress.wasCanceled(); ++f) {
-        QImage image(scene.width, scene.height, QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::white);
-        QPainter p(&image);
-        aas::paint(p, scene, f);
-        p.end();
-        const auto path = dir.filePath(QString("frame_%1.png").arg(f, 5, 10, QChar('0')));
-        if (!image.save(path)) { QMessageBox::warning(this, "Export failed", path); return; }
-        progress.setValue(f + 1);
-    }
+    const auto r = aas::exportPng(scene, dir.path(), [&](int done) {
+        progress.setValue(done);
+        return !progress.wasCanceled();
+    });
+    if (!r) QMessageBox::warning(this, "Export failed", r.error());
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {

@@ -3,7 +3,8 @@
 |---|---|
 | Window, panels | Implemented; docking and layout restore not tested |
 | Draw, move, undo, keyframes, save/load | Tested on Linux |
-| Playback, PNG export, zoom/pan, property panel | Implemented, not tested |
+| Playback, PNG export, property panel, pencil | Tested on Linux |
+| Zoom/pan | Implemented, not tested |
 | Logging with secret redaction | Tested on Linux |
 | Windows build, CI | Written, never run |
 | Everything else | Planned |

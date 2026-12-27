@@ -2,7 +2,9 @@
 #include "core/Result.h"
 #include <QColor>
 #include <QPainter>
+#include <QPolygonF>
 #include <array>
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -20,6 +22,7 @@ struct Shape {
     QColor color{90, 160, 230};
     QSizeF size{100, 100};
     std::array<Track, PropCount> tracks;
+    QPolygonF stroke;  // freehand line around the origin; empty for solid shapes
     double at(Prop p, int frame) const;
     QTransform transform(int frame) const;
 };
@@ -32,4 +35,7 @@ struct Scene {
 void paint(QPainter& painter, const Scene& scene, int frame);
 Result<bool> save(const Scene& scene, const QString& path);
 Result<Scene> load(const QString& path);
+// Writes frame_00000.png onward. keepGoing gets the count done; false cancels.
+Result<int> exportPng(const Scene& scene, const QString& directory,
+                      const std::function<bool(int)>& keepGoing = {});
 }
