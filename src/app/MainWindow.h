@@ -56,6 +56,7 @@ private:
     bool addImage(const QImage& image, const QString& name);  // needs a saved project
     void generateImage();
     QString lastPrompt;
+    QStringList lastReferences;  // kept for retry
     QNetworkAccessManager* network = nullptr;
     QString findFfmpeg();
     Canvas* canvas;

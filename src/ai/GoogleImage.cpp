@@ -1,4 +1,5 @@
 #include "ai/GoogleImage.h"
+#include <QBuffer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -17,8 +18,20 @@ QNetworkReply* requestImage(QNetworkAccessManager& network, const ImageRequest& 
     request.setRawHeader("x-goog-api-key", r.apiKey.toUtf8());  // never in the URL
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     request.setTransferTimeout(r.timeoutMs);
+    QJsonArray parts{QJsonObject{{"text", r.prompt}}};
+    for (const auto& reference : r.references.mid(0, ImageRequest::kMaxReferences)) {
+        QImage image = reference;
+        if (std::max(image.width(), image.height()) > 1536)  // keep uploads small
+            image = image.scaled(1536, 1536, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        parts.append(QJsonObject{{"inlineData", QJsonObject{{"mimeType", "image/png"},
+                                                             {"data", QString::fromLatin1(png.toBase64())}}}});
+    }
     const QJsonObject body{
-        {"contents", QJsonArray{QJsonObject{{"parts", QJsonArray{QJsonObject{{"text", r.prompt}}}}}}},
+        {"contents", QJsonArray{QJsonObject{{"parts", parts}}}},
         {"generationConfig", QJsonObject{{"responseModalities", QJsonArray{"TEXT", "IMAGE"}},
                                          {"imageConfig", QJsonObject{{"aspectRatio", r.aspect}}}}}};
     return network.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));

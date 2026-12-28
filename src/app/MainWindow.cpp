@@ -780,16 +780,55 @@ void MainWindow::generateImage() {
         return;
     }
     if (filePath.isEmpty() && !saveFile(true)) return;  // ask before spending money
-    bool ok = false;
-    const auto prompt = QInputDialog::getMultiLineText(this, "Generate image",
-        "Describe the image (Google may charge for each request)", lastPrompt, &ok);
-    if (!ok || prompt.trimmed().isEmpty()) return;
-    lastPrompt = prompt;  // kept for retry
-    request.prompt = prompt;
-    request.aspect = QInputDialog::getItem(this, "Generate image", "Aspect ratio",
-        {"1:1", "16:9", "9:16", "4:3", "3:4"}, 0, false, &ok);
-    if (!ok) return;
-    request.model = QSettings().value("google/model", request.model).toString();
+    QDialog dialog(this);
+    dialog.setWindowTitle("Generate image");
+    auto* form = new QFormLayout(&dialog);
+    auto* prompt = new QPlainTextEdit(lastPrompt);
+    form->addRow("Description", prompt);
+    auto* aspect = new QComboBox;
+    aspect->addItems({"1:1", "16:9", "9:16", "4:3", "3:4"});
+    form->addRow("Aspect ratio", aspect);
+    auto* model = new QLineEdit(QSettings().value("google/model", request.model).toString());
+    form->addRow("Model", model);
+    auto* references = new QListWidget;
+    references->addItems(lastReferences);
+    form->addRow("References (sent to Google)", references);
+    const auto addReference = [&](const QString& path) {
+        if (!path.isEmpty() && references->count() < aas::ai::ImageRequest::kMaxReferences) references->addItem(path);
+    };
+    const auto button = [&](const QString& text, auto action) {
+        auto* b = new QPushButton(text);
+        form->addRow(b);
+        connect(b, &QPushButton::clicked, &dialog, action);
+    };
+    button("Add reference files…", [&] {
+        for (const auto& p : QFileDialog::getOpenFileNames(&dialog, "References", {}, "Images (*.png *.jpg *.jpeg)"))
+            addReference(p);
+    });
+    button("Add selected image layer", [&] { if (selected >= 0) addReference(scene.shapes[selected].image); });
+    button("Clear references", [&] { references->clear(); });
+    form->addRow(new QLabel("Google may charge for each request."));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    const bool accepted = dialog.exec();
+    lastPrompt = prompt->toPlainText();  // kept even when cancelled
+    lastReferences.clear();
+    for (int i = 0; i < references->count(); ++i) lastReferences << references->item(i)->text();
+    if (!accepted || lastPrompt.trimmed().isEmpty()) return;
+    for (const auto& path : lastReferences) {
+        const QImage image(path);
+        if (image.isNull()) {
+            QMessageBox::warning(this, "Generate image", "Cannot read reference " + path);
+            return;
+        }
+        request.references << image;
+    }
+    request.prompt = lastPrompt;
+    request.aspect = aspect->currentText();
+    request.model = model->text().trimmed();
+    QSettings().setValue("google/model", request.model);
     if (!network) network = new QNetworkAccessManager(this);
     auto* reply = aas::ai::requestImage(*network, request);
     if (!reply) return;
@@ -804,7 +843,7 @@ void MainWindow::generateImage() {
     progress.close();
     const auto result = aas::ai::readImage(*reply);
     reply->deleteLater();
-    if (result) addImage(result.value(), prompt.simplified());
+    if (result) addImage(result.value(), lastPrompt.simplified());
     else if (!cancelled) QMessageBox::warning(this, "Generation failed", result.error());
 }
 

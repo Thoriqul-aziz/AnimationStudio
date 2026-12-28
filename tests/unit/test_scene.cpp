@@ -717,6 +717,12 @@ private slots:
         QCOMPARE(good.value().pixelColor(1, 1), QColor(Qt::red));
         QVERIFY(seen.startsWith("POST /v1beta/models/gemini-3.1-flash-image:generateContent "));
         QVERIFY(seen.contains("x-goog-api-key: test-key"));
+        QVERIFY(!seen.contains("inlineData"));
+        request.references = QList<QImage>(6, red);
+        QVERIFY(run());
+        QCOMPARE(seen.count("\"mimeType\":\"image/png\""), ai::ImageRequest::kMaxReferences);
+        QVERIFY(seen.contains(png.toBase64().left(20)));
+        request.references.clear();
         status = "429 Too Many Requests";
         body = "{\"error\":{\"message\":\"Quota used up\"}}";
         QVERIFY(run().error().contains("Quota used up"));

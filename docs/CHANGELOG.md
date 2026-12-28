@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.25.0
+- Reference images and model field for image generation.
 ## 0.24.0
 - Image layers, Google image generation; project format version 16.
 ## 0.23.0

@@ -12,6 +12,8 @@ struct ImageRequest {
     QString aspect = "1:1";
     QUrl base{"https://generativelanguage.googleapis.com/v1beta/"};
     int timeoutMs = 180000;
+    QList<QImage> references;  // uploaded with the prompt, at most kMaxReferences
+    static constexpr int kMaxReferences = 4;
 };
 // Asynchronous; abort() the reply to cancel. Returns nullptr for an unsafe address.
 QNetworkReply* requestImage(QNetworkAccessManager& network, const ImageRequest& request);

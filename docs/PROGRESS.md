@@ -27,6 +27,7 @@
 | Audio trim and fades | Export and file tested on Linux; settings dialog and live fades not tested |
 | Batch render of all scenes | Queue tested on Linux; dialogs not tested |
 | Google image generation | Tested against a fake server only; never called Google |
+| Reference images | Request format tested on fake server; dialog not tested |
 | Credential Manager key storage | Written, never compiled (Windows only) |
 | Image layers | File handling tested on Linux; drawing not tested |
 | Zoom/pan | Implemented, not tested |
