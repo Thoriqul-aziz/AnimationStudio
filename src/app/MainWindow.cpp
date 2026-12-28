@@ -3,6 +3,7 @@
 #include "app/CurveEditor.h"
 #include "app/WaveView.h"
 #include "core/Svg.h"
+#include "core/Video.h"
 #include <QtWidgets>
 #include <QAudioOutput>
 #include <QMediaPlayer>
@@ -271,6 +272,7 @@ MainWindow::MainWindow() {
         scene.audio.clear();
         commit(before, "Remove audio");
     });
+    file->addAction("Export MP4…", this, [this] { exportVideo(); });
     file->addAction("Export PNG sequence…", this, [this] { exportFrames(); });
     file->addAction("Exit", QKeySequence::Quit, this, &QWidget::close);
 
@@ -645,6 +647,33 @@ void MainWindow::exportFrames() {
         return !progress.wasCanceled();
     });
     if (!r) QMessageBox::warning(this, "Export failed", r.error());
+}
+
+void MainWindow::exportVideo() {
+    stop();
+    QSettings settings;
+    QString ffmpeg = settings.value("ffmpeg").toString();
+    if (!QFileInfo(ffmpeg).isExecutable()) ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+    if (ffmpeg.isEmpty())
+        ffmpeg = QFileDialog::getOpenFileName(this, "Locate the FFmpeg program (ffmpeg.exe)");
+    if (ffmpeg.isEmpty()) return;
+    QFileDialog d(this, "Export MP4", {}, "MP4 video (*.mp4)");
+    d.setAcceptMode(QFileDialog::AcceptSave);
+    d.setDefaultSuffix("mp4");
+    if (!d.exec()) return;
+    QProgressDialog progress("Rendering and encoding…", "Cancel", 0, scene.frames + 1, this);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(0);
+    const auto r = aas::exportMp4(scene, ffmpeg, d.selectedFiles().value(0), [&](int done) {
+        progress.setValue(done);
+        QApplication::processEvents();
+        return !progress.wasCanceled();
+    });
+    if (r) {
+        settings.setValue("ffmpeg", ffmpeg);
+        statusBar()->showMessage("Video exported", 8000);
+    } else if (!progress.wasCanceled())
+        QMessageBox::warning(this, "Export failed", r.error());
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {

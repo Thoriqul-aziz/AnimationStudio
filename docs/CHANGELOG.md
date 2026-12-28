@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.19.0
+- MP4 export through external FFmpeg.
 ## 0.18.0
 - Audio playback (needs Qt Multimedia).
 ## 0.17.0

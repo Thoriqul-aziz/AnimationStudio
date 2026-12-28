@@ -50,6 +50,7 @@ private:
     std::vector<aas::Scene> shots{1};  // shots[current] is stale; use project()
     QListWidget* sceneList;
     void exportFrames();
+    void exportVideo();
     Canvas* canvas;
     QListWidget* layers;
     QSlider* slider;

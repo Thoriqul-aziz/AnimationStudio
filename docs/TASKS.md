@@ -13,7 +13,7 @@
 - [x] P3.1: WAV import and waveform
 - [x] P3.2: audio playback with the animation (listen test pending)
 - [ ] P3.4: audio start offset, volume, multiple tracks
-- [ ] P3.3: FFmpeg video export
+- [x] P3.3: MP4 export with audio (current scene; queue later)
 - [x] P2.9: path skinning with automatic weights (weight painting later)
 - [x] P2.8: blur and drop shadow (per shape, not groups)
 - [x] P2.7: multiple scenes (sequences, transitions, notes later)

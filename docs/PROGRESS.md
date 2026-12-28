@@ -21,6 +21,7 @@
 | Bone skinning | Deformation and file tested on Linux; bind menu not tested |
 | WAV import and waveform | Parsing and paths tested on Linux (16-bit mono); drawing not checked |
 | Audio playback in sync | Implemented; sound and sync never heard |
+| MP4 export | Tested on Linux with libx264; Windows h264_mf never run; dialog not tested |
 | Zoom/pan | Implemented, not tested |
 | Logging with secret redaction | Tested on Linux |
 | Windows build, CI | Written, never run |

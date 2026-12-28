@@ -1,6 +1,7 @@
 #include "app/Canvas.h"
 #include "core/Svg.h"
 #include "core/Wav.h"
+#include "core/Video.h"
 #include "app/CurveEditor.h"
 #include "app/TrackView.h"
 #include <QtTest>
@@ -526,6 +527,34 @@ private slots:
         QVERIFY(w.playing());
         w.stop();
         QVERIFY(!w.playing());
+    }
+    void mp4Export() {
+        const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+        const auto ffprobe = QStandardPaths::findExecutable("ffprobe");
+        if (ffmpeg.isEmpty() || ffprobe.isEmpty()) QSKIP("FFmpeg not installed");
+        QTemporaryDir dir;
+        const auto wav = dir.filePath("tone.wav"), out = dir.filePath("out 100%.mp4");
+        QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=3", wav}), 0);
+        Scene sc;
+        sc.width = 65;  // odd sizes must still encode
+        sc.height = 48;
+        sc.frames = 24;
+        sc.audio = wav;
+        const auto r = exportMp4(sc, ffmpeg, out);
+        QVERIFY2(r, qPrintable(r ? QString() : r.error()));
+        QProcess probe;
+        probe.start(ffprobe, {"-v", "error", "-show_entries", "stream=codec_name:format=duration", "-of", "csv=p=0", out});
+        QVERIFY(probe.waitForFinished());
+        const auto info = QString::fromUtf8(probe.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(info.size(), 3);
+        QCOMPARE(info[0].trimmed(), QString("h264"));
+        QCOMPARE(info[1].trimmed(), QString("aac"));
+        QVERIFY(std::abs(info[2].toDouble() - 1.0) < 0.1);  // long audio is cut
+        const qint64 size = QFileInfo(out).size();
+        QVERIFY(!exportMp4(sc, ffmpeg, out, [](int) { return false; }));
+        QCOMPARE(QFileInfo(out).size(), size);  // cancel keeps the old video
+        sc.audio = dir.filePath("gone.wav");
+        QVERIFY(!exportMp4(sc, ffmpeg, out));
     }
     void rejectsBadFile() {
         QTemporaryFile f;
