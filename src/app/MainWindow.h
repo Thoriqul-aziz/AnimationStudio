@@ -9,6 +9,7 @@ class Canvas;
 class CurveEditor;
 class QMediaPlayer;
 class QNetworkAccessManager;
+class QNetworkReply;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
@@ -56,6 +57,9 @@ private:
     bool addImage(const QImage& image, const QString& name);  // needs a saved project
     void generateImage();
     void editCharacter();
+    void generateSpeech();
+    QString lastLine;
+    QNetworkReply* await(QNetworkReply* reply);  // modal wait; null if cancelled
     QString lastPrompt;
     QStringList lastReferences;  // kept for retry
     QNetworkAccessManager* network = nullptr;

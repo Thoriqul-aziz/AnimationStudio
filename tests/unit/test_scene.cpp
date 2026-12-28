@@ -729,6 +729,29 @@ private slots:
         QVERIFY(run().error().contains("Quota used up"));
         status.clear();
         QVERIFY(run().error().contains("Cancelled"));
+        ai::SpeechRequest speech;
+        speech.text = "Hello";
+        speech.style = "calm";
+        speech.apiKey = "test-key";
+        speech.base = request.base;
+        const auto say = [&] {
+            seen.clear();
+            auto* reply = ai::requestSpeech(network, speech);
+            QSignalSpy done(reply, &QNetworkReply::finished);
+            done.wait(5000);
+            const auto result = ai::readSpeech(*reply);
+            delete reply;
+            return result;
+        };
+        status = "200 OK";
+        body = "{\"candidates\":[{\"content\":{\"parts\":[{\"inlineData\":{\"data\":\""
+            + QByteArray("RIFFfake").toBase64() + "\"}}]}}]}";
+        QCOMPARE(say().value(), QByteArray("RIFFfake"));
+        QVERIFY(seen.contains("gemini-3.8-flash-tts:generateContent"));
+        QVERIFY(seen.contains("\"speech_metadata\":{\"style\":\"calm\"}"));
+        QVERIFY(seen.contains("\"voiceConfig\":{\"voice\":\"Kore\"}"));
+        body = "{}";
+        QVERIFY(!say());
         request.base = QUrl("http://example.com/");
         QVERIFY(!ai::requestImage(network, request));  // no key over plain HTTP
     }

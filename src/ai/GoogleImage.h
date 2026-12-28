@@ -19,6 +19,16 @@ struct ImageRequest {
 QNetworkReply* requestImage(QNetworkAccessManager& network, const ImageRequest& request);
 Result<QImage> readImage(QNetworkReply& reply);  // call once the reply has finished
 
+struct SpeechRequest {
+    QString text, style, apiKey;  // text is spoken verbatim; style only shapes delivery
+    QString voice = "Kore";
+    QString model = "gemini-3.8-flash-tts";
+    QUrl base{"https://generativelanguage.googleapis.com/v1beta/"};
+    int timeoutMs = 180000;
+};
+QNetworkReply* requestSpeech(QNetworkAccessManager& network, const SpeechRequest& request);
+Result<QByteArray> readSpeech(QNetworkReply& reply);  // the bytes of a WAV file
+
 // Windows Credential Manager. Elsewhere only the GEMINI_API_KEY variable is read.
 QString loadKey();
 bool storeKey(const QString& key);

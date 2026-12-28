@@ -281,6 +281,7 @@ MainWindow::MainWindow() {
     }));
     auto* studio = menuBar()->addMenu("&AI Studio");
     studio->addAction("Generate image (Google)…", this, [this] { generateImage(); });
+    studio->addAction("Generate voice (Google)…", this, [this] { generateSpeech(); });
     studio->addAction("Characters…", this, [this] { editCharacter(); });
     studio->addAction("Google API key…", this, [this] {
         bool ok = false;
@@ -771,6 +772,82 @@ bool MainWindow::addImage(const QImage& image, const QString& name) {
     selected = int(scene.shapes.size()) - 1;
     commit(before, "Add image");
     return true;
+}
+
+QNetworkReply* MainWindow::await(QNetworkReply* reply) {
+    if (!reply) return nullptr;
+    QProgressDialog progress("Waiting for Google…", "Cancel", 0, 0, this);
+    progress.setWindowModality(Qt::WindowModal);
+    connect(&progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
+    QEventLoop loop;
+    connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    progress.show();
+    loop.exec();
+    reply->deleteLater();
+    return progress.wasCanceled() ? nullptr : reply;
+}
+
+void MainWindow::generateSpeech() {
+    stop();
+    aas::ai::SpeechRequest request;
+    request.apiKey = aas::ai::loadKey();
+    if (request.apiKey.isEmpty()) {
+        QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
+        return;
+    }
+    if (scene.audio.size() >= 8) { statusBar()->showMessage("Eight audio tracks at most", 5000); return; }
+    if (filePath.isEmpty() && !saveFile(true)) return;  // ask before spending money
+    QDialog dialog(this);
+    dialog.setWindowTitle("Generate voice");
+    auto* form = new QFormLayout(&dialog);
+    auto* text = new QPlainTextEdit(lastLine);
+    form->addRow("Words to speak", text);
+    auto* voice = new QComboBox;
+    voice->addItems(QString("Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe Enceladus Iapetus "
+        "Umbriel Algieba Despina Erinome Algenib Rasalgethi Laomedeia Achernar Alnilam Schedar Gacrux "
+        "Pulcherrima Achird Zubenelgenubi Vindemiatrix Sadachbia Sadaltager Sulafat").split(' '));
+    voice->setCurrentText(QSettings().value("google/voice", request.voice).toString());
+    form->addRow("Voice", voice);
+    auto* style = new QLineEdit;
+    style->setPlaceholderText("for example: cheerful, speaking slowly");
+    form->addRow("Style (optional)", style);
+    auto* model = new QComboBox;
+    model->addItems({"gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"});
+    form->addRow("Model", model);
+    form->addRow(new QLabel("Google may charge for each request."));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    const bool accepted = dialog.exec();
+    lastLine = text->toPlainText();  // kept for retry
+    if (!accepted || lastLine.trimmed().isEmpty()) return;
+    request.text = lastLine.trimmed();
+    request.voice = voice->currentText();
+    request.style = style->text().trimmed();
+    request.model = model->currentText();
+    QSettings().setValue("google/voice", request.voice);
+    if (!network) network = new QNetworkAccessManager(this);
+    auto* reply = await(aas::ai::requestSpeech(*network, request));
+    if (!reply) return;
+    const auto result = aas::ai::readSpeech(*reply);
+    if (!result) { QMessageBox::warning(this, "Generation failed", result.error()); return; }
+    const QDir folder = QFileInfo(filePath).absoluteDir();
+    folder.mkpath("assets/audio");
+    const auto path = folder.filePath("assets/audio/voice-"
+        + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmsszzz") + ".wav");
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(result.value()) != result.value().size() || !file.commit()) {
+        QMessageBox::warning(this, "Voice", "Cannot write " + path);
+        return;
+    }
+    const auto wave = aas::readWav(path);
+    if (!wave) { QMessageBox::warning(this, "Voice", wave.error()); return; }
+    const auto before = scene;
+    scene.audio.push_back({path, frame});  // starts at the playhead
+    commit(before, "Add voice");
+    statusBar()->showMessage(QString("Voice added at frame %1, lasting %2 frames")
+        .arg(frame).arg(qCeil(wave.value().seconds * scene.fps)), 8000);
 }
 
 void MainWindow::editCharacter() {

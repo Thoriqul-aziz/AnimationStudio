@@ -9,15 +9,34 @@
 #endif
 
 namespace aas::ai {
-QNetworkReply* requestImage(QNetworkAccessManager& network, const ImageRequest& r) {
-    const QUrl url = r.base.resolved(QUrl("models/" + QString::fromLatin1(QUrl::toPercentEncoding(r.model))
-                                          + ":generateContent"));
+namespace {
+QNetworkReply* post(QNetworkAccessManager& network, const QUrl& base, const QString& model,
+                    const QString& key, int timeoutMs, const QJsonObject& body) {
+    const QUrl url = base.resolved(QUrl("models/" + QString::fromLatin1(QUrl::toPercentEncoding(model))
+                                        + ":generateContent"));
     if (url.scheme() != "https" && url.host() != "127.0.0.1") return nullptr;
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    request.setRawHeader("x-goog-api-key", r.apiKey.toUtf8());  // never in the URL
+    request.setRawHeader("x-goog-api-key", key.toUtf8());  // never in the URL
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setTransferTimeout(r.timeoutMs);
+    request.setTransferTimeout(timeoutMs);
+    return network.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+}
+
+Result<QJsonObject> readResponse(QNetworkReply& reply) {
+    using Out = Result<QJsonObject>;
+    if (reply.error() == QNetworkReply::OperationCanceledError) return Out::fail("Cancelled or timed out");
+    const auto root = QJsonDocument::fromJson(reply.read(64 * 1024 * 1024)).object();
+    const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (reply.error() != QNetworkReply::NoError || status != 200) {
+        const auto message = root["error"].toObject()["message"].toString();
+        return Out::fail(QString("Request failed (%1): %2").arg(status)
+                             .arg(message.isEmpty() ? reply.errorString() : message.left(500)));
+    }
+    return Out::ok(root);
+}
+}
+QNetworkReply* requestImage(QNetworkAccessManager& network, const ImageRequest& r) {
     QJsonArray parts{QJsonObject{{"text", r.prompt}}};
     for (const auto& reference : r.references.mid(0, ImageRequest::kMaxReferences)) {
         QImage image = reference;
@@ -34,20 +53,36 @@ QNetworkReply* requestImage(QNetworkAccessManager& network, const ImageRequest& 
         {"contents", QJsonArray{QJsonObject{{"parts", parts}}}},
         {"generationConfig", QJsonObject{{"responseModalities", QJsonArray{"TEXT", "IMAGE"}},
                                          {"imageConfig", QJsonObject{{"aspectRatio", r.aspect}}}}}};
-    return network.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    return post(network, r.base, r.model, r.apiKey, r.timeoutMs, body);
+}
+
+QNetworkReply* requestSpeech(QNetworkAccessManager& network, const SpeechRequest& r) {
+    QJsonObject part{{"text", r.text}};
+    if (!r.style.isEmpty()) part["speech_metadata"] = QJsonObject{{"style", r.style}};
+    const QJsonObject body{
+        {"contents", QJsonArray{QJsonObject{{"role", "user"}, {"parts", QJsonArray{part}}}}},
+        {"generationConfig", QJsonObject{{"responseModalities", QJsonArray{"AUDIO"}},
+            {"speechConfig", QJsonObject{{"voiceConfig", QJsonObject{{"voice", r.voice}}}}}}}};
+    return post(network, r.base, r.model, r.apiKey, r.timeoutMs, body);
+}
+
+Result<QByteArray> readSpeech(QNetworkReply& reply) {
+    using Out = Result<QByteArray>;
+    const auto response = readResponse(reply);
+    if (!response) return Out::fail(response.error());
+    const auto parts = response.value()["candidates"].toArray().at(0).toObject()["content"].toObject()["parts"];
+    for (const auto& value : parts.toArray()) {
+        const auto data = QByteArray::fromBase64(value.toObject()["inlineData"].toObject()["data"].toString().toLatin1());
+        if (data.startsWith("RIFF")) return Out::ok(data);
+    }
+    return Out::fail("No WAV audio came back");
 }
 
 Result<QImage> readImage(QNetworkReply& reply) {
     using Out = Result<QImage>;
-    if (reply.error() == QNetworkReply::OperationCanceledError) return Out::fail("Cancelled or timed out");
-    const auto data = reply.read(64 * 1024 * 1024);
-    const auto root = QJsonDocument::fromJson(data).object();
-    const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply.error() != QNetworkReply::NoError || status != 200) {
-        const auto message = root["error"].toObject()["message"].toString();
-        return Out::fail(QString("Request failed (%1): %2").arg(status)
-                             .arg(message.isEmpty() ? reply.errorString() : message.left(500)));
-    }
+    const auto response = readResponse(reply);
+    if (!response) return Out::fail(response.error());
+    const auto root = response.value();
     const auto candidate = root["candidates"].toArray().at(0).toObject();
     for (const auto& value : candidate["content"].toObject()["parts"].toArray()) {
         const auto part = value.toObject();
