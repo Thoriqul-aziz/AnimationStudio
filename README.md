@@ -1,5 +1,5 @@
 # AI Animation Studio (temporary name), 0.1.0, Phase 0
-Windows (VS 2022 + Qt 6.8.3 msvc2022_64; set CMAKE_PREFIX_PATH to the Qt folder):
+Windows (VS 2022 + Qt 6.8.3 msvc2022_64 with the Qt Multimedia module; set CMAKE_PREFIX_PATH to the Qt folder):
 
     cmake --preset windows-msvc
     cmake --build --preset windows

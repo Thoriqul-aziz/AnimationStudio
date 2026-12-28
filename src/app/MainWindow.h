@@ -7,6 +7,7 @@
 
 class Canvas;
 class CurveEditor;
+class QMediaPlayer;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
@@ -37,7 +38,8 @@ public:
     void copy();
     void cut();
     void paste();
-    void stop() { timer.stop(); }
+    void stop();
+    bool playing() const { return timer.isActive(); }
     bool openFile(const QString& path);
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -64,4 +66,7 @@ private:
     int startFrame = 0;
     std::vector<aas::Shape> clipboard;
     QString filePath;
+    QMediaPlayer* player;
+    void startPlayback(int from);
+    void tick();
 };

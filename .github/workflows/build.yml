@@ -6,7 +6,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
-        with: {version: '6.8.3', arch: win64_msvc2022_64}
+        with: {version: '6.8.3', arch: win64_msvc2022_64, modules: qtmultimedia}
       - run: cmake --preset windows-msvc
       - run: cmake --build --preset windows
       - run: ctest --preset windows

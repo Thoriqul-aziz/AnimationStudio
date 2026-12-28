@@ -514,6 +514,19 @@ private slots:
         QCOMPARE(load(project).value().audio, sc.audio);
         QVERIFY(!readWav(project));
     }
+    void playbackWithAudioLoops() {
+        MainWindow w;
+        w.scene.frames = 4;
+        w.scene.audio = "missing.wav";  // a bad file must not freeze the animation
+        w.refresh();
+        for (auto* button : w.findChildren<QPushButton*>())
+            if (button->text() == "Play / Stop") button->click();
+        QTRY_VERIFY(w.frame == 3);
+        QTRY_VERIFY(w.frame < 3);
+        QVERIFY(w.playing());
+        w.stop();
+        QVERIFY(!w.playing());
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());
