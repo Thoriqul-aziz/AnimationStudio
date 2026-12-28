@@ -1,8 +1,10 @@
 #include "core/Video.h"
 #include "core/Wav.h"
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 
 namespace aas {
@@ -78,5 +80,33 @@ Result<bool> exportMp4(const Scene& scene, const QString& ffmpeg, const QString&
         return Out::fail("Cannot replace " + output + ". The video is at " + part);
     if (!QFile::rename(part, output)) return Out::fail("The video is at " + part);
     return Out::ok(true);
+}
+
+std::vector<RenderJob> queueScenes(const std::vector<Scene>& scenes, const QString& folder) {
+    static const QRegularExpression invalid(R"([<>:"/\\|?*\x00-\x1f])");
+    std::vector<RenderJob> jobs;
+    for (const auto& scene : scenes) {
+        QString name = scene.name.isEmpty() ? QString("Scene") : scene.name.left(80);
+        name.replace(invalid, "_");
+        const auto file = QString("%1 - %2.mp4").arg(jobs.size() + 1, 2, 10, QChar('0')).arg(name);
+        jobs.push_back({scene, QDir(folder).filePath(file)});
+    }
+    return jobs;
+}
+
+int renderQueue(std::vector<RenderJob>& jobs, const QString& ffmpeg,
+                const std::function<bool(int, int)>& keepGoing) {
+    int succeeded = 0;
+    bool cancelled = false;
+    for (int i = 0; i < int(jobs.size()) && !cancelled; ++i) {
+        auto& job = jobs[i];
+        const auto r = exportMp4(job.scene, ffmpeg, job.output, [&](int done) {
+            cancelled = keepGoing && !keepGoing(i, done);
+            return !cancelled;
+        });
+        job.status = r ? QString("Done") : r.error();
+        succeeded += bool(r);
+    }
+    return succeeded;
 }
 }

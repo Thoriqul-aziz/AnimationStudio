@@ -25,6 +25,7 @@
 | Audio start and volume | Drag, file and export tested on Linux; live playback never heard |
 | Multiple audio tracks | Mix, file and drag tested on Linux; live playback never heard; track menu not tested |
 | Audio trim and fades | Export and file tested on Linux; settings dialog and live fades not tested |
+| Batch render of all scenes | Queue tested on Linux; dialogs not tested |
 | Zoom/pan | Implemented, not tested |
 | Logging with secret redaction | Tested on Linux |
 | Windows build, CI | Written, never run |

@@ -653,6 +653,25 @@ private slots:
         QCOMPARE(r.value().audio[0].trimOut, 0.75);
         QCOMPARE(r.value().audio[0].fadeIn, 0.2);
     }
+    void batchRender() {
+        const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+        if (ffmpeg.isEmpty()) QSKIP("FFmpeg not installed");
+        Scene good;
+        good.width = good.height = 32;
+        good.frames = 4;
+        good.name = "a/b:c";
+        Scene broken = good;
+        broken.audio = {{"/no/such.wav"}};
+        QTemporaryDir dir;
+        auto jobs = queueScenes({good, broken, good}, dir.path());
+        QCOMPARE(QFileInfo(jobs[0].output).fileName(), QString("01 - a_b_c.mp4"));
+        QCOMPARE(renderQueue(jobs, ffmpeg), 2);  // the failure does not stop the third
+        QCOMPARE(jobs[2].status, QString("Done"));
+        QVERIFY(jobs[1].status.contains("missing"));
+        auto again = queueScenes({good, good}, dir.filePath(""));
+        QCOMPARE(renderQueue(again, ffmpeg, [](int, int) { return false; }), 0);
+        QCOMPARE(again[1].status, QString("Not rendered"));
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

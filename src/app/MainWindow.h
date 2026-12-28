@@ -51,6 +51,8 @@ private:
     QListWidget* sceneList;
     void exportFrames();
     void exportVideo();
+    void renderAll();
+    QString findFfmpeg();
     Canvas* canvas;
     QListWidget* layers;
     QSlider* slider;

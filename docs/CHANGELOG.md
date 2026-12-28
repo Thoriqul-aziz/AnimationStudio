@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.23.0
+- Render all scenes to MP4.
 ## 0.22.0
 - Audio trim and fades; project format version 15.
 ## 0.21.0

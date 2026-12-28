@@ -266,6 +266,7 @@ MainWindow::MainWindow() {
             .arg(qCeil(r.value().seconds * scene.fps)), 8000);
     });
     file->addAction("Export MP4…", this, [this] { exportVideo(); });
+    file->addAction("Render all scenes to MP4…", this, [this] { renderAll(); });
     file->addAction("Export PNG sequence…", this, [this] { exportFrames(); });
     file->addAction("Exit", QKeySequence::Quit, this, &QWidget::close);
 
@@ -689,13 +690,51 @@ void MainWindow::exportFrames() {
     if (!r) QMessageBox::warning(this, "Export failed", r.error());
 }
 
-void MainWindow::exportVideo() {
-    stop();
+QString MainWindow::findFfmpeg() {
     QSettings settings;
     QString ffmpeg = settings.value("ffmpeg").toString();
     if (!QFileInfo(ffmpeg).isExecutable()) ffmpeg = QStandardPaths::findExecutable("ffmpeg");
     if (ffmpeg.isEmpty())
         ffmpeg = QFileDialog::getOpenFileName(this, "Locate the FFmpeg program (ffmpeg.exe)");
+    if (QFileInfo(ffmpeg).isExecutable()) settings.setValue("ffmpeg", ffmpeg);
+    return ffmpeg;
+}
+
+void MainWindow::renderAll() {
+    stop();
+    const QString ffmpeg = findFfmpeg();
+    if (ffmpeg.isEmpty()) return;
+    const QString folder = QFileDialog::getExistingDirectory(this, "Render all scenes to");
+    if (folder.isEmpty()) return;
+    auto jobs = aas::queueScenes(project(), folder);
+    for (const auto& job : jobs)
+        if (QFile::exists(job.output)) {
+            if (QMessageBox::question(this, "Render", "Overwrite existing videos?") != QMessageBox::Yes) return;
+            break;
+        }
+    std::vector<int> before{0};
+    for (const auto& job : jobs) before.push_back(before.back() + job.scene.frames + 1);
+    QProgressDialog progress("Rendering…", "Cancel", 0, before.back(), this);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(0);
+    const int done = aas::renderQueue(jobs, ffmpeg, [&](int job, int frames) {
+        progress.setLabelText(QString("Scene %1 of %2").arg(job + 1).arg(jobs.size()));
+        progress.setValue(before[job] + frames);
+        QApplication::processEvents();
+        return !progress.wasCanceled();
+    });
+    QStringList report;
+    for (const auto& job : jobs) report << QFileInfo(job.output).fileName() + ": " + job.status.left(200);
+    progress.close();
+    QMessageBox box(QMessageBox::Information, "Render finished",
+                    QString("%1 of %2 videos rendered").arg(done).arg(jobs.size()), QMessageBox::Ok, this);
+    box.setDetailedText(report.join('\n'));
+    box.exec();
+}
+
+void MainWindow::exportVideo() {
+    stop();
+    const QString ffmpeg = findFfmpeg();
     if (ffmpeg.isEmpty()) return;
     QFileDialog d(this, "Export MP4", {}, "MP4 video (*.mp4)");
     d.setAcceptMode(QFileDialog::AcceptSave);
@@ -710,7 +749,6 @@ void MainWindow::exportVideo() {
         return !progress.wasCanceled();
     });
     if (r) {
-        settings.setValue("ffmpeg", ffmpeg);
         statusBar()->showMessage("Video exported", 8000);
     } else if (!progress.wasCanceled())
         QMessageBox::warning(this, "Export failed", r.error());
