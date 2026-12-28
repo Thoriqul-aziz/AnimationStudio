@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.28.0
+- Storyboard assistant with approval and scene creation.
 ## 0.27.0
 - Voice generation onto an audio track.
 ## 0.26.0

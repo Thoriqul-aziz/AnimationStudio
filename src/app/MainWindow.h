@@ -58,6 +58,7 @@ private:
     void generateImage();
     void editCharacter();
     void generateSpeech();
+    void openStoryboard();
     QString lastLine;
     QNetworkReply* await(QNetworkReply* reply);  // modal wait; null if cancelled
     QString lastPrompt;

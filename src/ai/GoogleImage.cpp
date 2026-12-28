@@ -78,6 +78,36 @@ Result<QByteArray> readSpeech(QNetworkReply& reply) {
     return Out::fail("No WAV audio came back");
 }
 
+QNetworkReply* requestStoryboard(QNetworkAccessManager& network, const StoryboardRequest& r) {
+    QJsonObject properties;
+    for (const char* name : {"title", "location", "characters", "action", "dialogue", "camera", "imagePrompt"})
+        properties[name] = QJsonObject{{"type", "STRING"}};
+    properties["seconds"] = QJsonObject{{"type", "NUMBER"}};
+    const QJsonObject schema{{"type", "ARRAY"}, {"items", QJsonObject{{"type", "OBJECT"},
+        {"properties", properties}, {"required", QJsonArray::fromStringList(properties.keys())}}}};
+    const QString instructions = "Break this script into storyboard panels in order. Copy dialogue exactly. "
+        "Keep character and location names consistent. imagePrompt describes one illustration. "
+        "Write in the script's language.\n\nSCRIPT:\n";
+    const QJsonObject body{
+        {"contents", QJsonArray{QJsonObject{{"parts", QJsonArray{QJsonObject{{"text", instructions + r.script}}}}}}},
+        {"generationConfig", QJsonObject{{"responseMimeType", "application/json"}, {"responseSchema", schema}}}};
+    return post(network, r.base, r.model, r.apiKey, r.timeoutMs, body);
+}
+
+Result<QJsonArray> readStoryboard(QNetworkReply& reply) {
+    using Out = Result<QJsonArray>;
+    const auto response = readResponse(reply);
+    if (!response) return Out::fail(response.error());
+    const auto candidate = response.value()["candidates"].toArray().at(0).toObject();
+    QString text;
+    for (const auto& value : candidate["content"].toObject()["parts"].toArray())
+        if (!value.toObject()["thought"].toBool()) text += value.toObject()["text"].toString();
+    const auto document = QJsonDocument::fromJson(text.toUtf8());
+    if (!document.isArray() || document.array().isEmpty())
+        return Out::fail("No usable panels came back. " + candidate["finishReason"].toString());
+    return Out::ok(document.array());
+}
+
 Result<QImage> readImage(QNetworkReply& reply) {
     using Out = Result<QImage>;
     const auto response = readResponse(reply);

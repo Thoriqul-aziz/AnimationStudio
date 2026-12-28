@@ -19,7 +19,8 @@
 - [x] P4.2: reference images
 - [x] P4.3: character library with prompt history
 - [x] P4.4: single-speaker Google voice generation
-- [ ] P4.5: Windows check with a real key, AI queue, storyboard assistant
+- [x] P4.5: storyboard assistant (panel images and sketches later)
+- [ ] P4.6: Windows check with a real key, AI queue
 - [x] P3.7: batch render of all scenes (pause, history, job selection later)
 - [x] P3.3: MP4 export with audio (current scene; queue later)
 - [x] P2.9: path skinning with automatic weights (weight painting later)

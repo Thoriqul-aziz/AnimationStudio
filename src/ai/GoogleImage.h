@@ -1,6 +1,7 @@
 #pragma once
 #include "core/Result.h"
 #include <QImage>
+#include <QJsonArray>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QUrl>
@@ -28,6 +29,15 @@ struct SpeechRequest {
 };
 QNetworkReply* requestSpeech(QNetworkAccessManager& network, const SpeechRequest& request);
 Result<QByteArray> readSpeech(QNetworkReply& reply);  // the bytes of a WAV file
+
+struct StoryboardRequest {
+    QString script, apiKey;
+    QString model = "gemini-3.8-flash";
+    QUrl base{"https://generativelanguage.googleapis.com/v1beta/"};
+    int timeoutMs = 180000;
+};
+QNetworkReply* requestStoryboard(QNetworkAccessManager& network, const StoryboardRequest& request);
+Result<QJsonArray> readStoryboard(QNetworkReply& reply);  // one object per panel
 
 // Windows Credential Manager. Elsewhere only the GEMINI_API_KEY variable is read.
 QString loadKey();

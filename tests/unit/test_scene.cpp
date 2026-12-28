@@ -2,6 +2,7 @@
 #include "ai/GoogleImage.h"
 #include "core/Svg.h"
 #include "core/Characters.h"
+#include "core/Storyboard.h"
 #include <QTcpServer>
 #include <QTcpSocket>
 #include "core/Wav.h"
@@ -752,6 +753,28 @@ private slots:
         QVERIFY(seen.contains("\"voiceConfig\":{\"voice\":\"Kore\"}"));
         body = "{}";
         QVERIFY(!say());
+        ai::StoryboardRequest board;
+        board.script = "A fox waves.";
+        board.apiKey = "test-key";
+        board.base = request.base;
+        const auto analyse = [&] {
+            seen.clear();
+            auto* reply = ai::requestStoryboard(network, board);
+            QSignalSpy done(reply, &QNetworkReply::finished);
+            done.wait(5000);
+            const auto result = ai::readStoryboard(*reply);
+            delete reply;
+            return result;
+        };
+        body = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":"
+               "\"[{\\\"title\\\":\\\"Wave\\\",\\\"seconds\\\":2}]\"}]}}]}";
+        const auto panels = analyse();
+        QVERIFY(panels);
+        QCOMPARE(panelsFromJson(panels.value())[0].title, QString("Wave"));
+        QVERIFY(seen.contains("\"responseMimeType\":\"application/json\""));
+        QVERIFY(seen.contains("A fox waves."));
+        body = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"sorry\"}]}}]}";
+        QVERIFY(!analyse());
         request.base = QUrl("http://example.com/");
         QVERIFY(!ai::requestImage(network, request));  // no key over plain HTTP
     }
@@ -792,6 +815,25 @@ private slots:
         file.write("{oops");
         file.close();
         QVERIFY(!loadCharacters(project.path()));
+    }
+    void storyboardKeepsApproved() {
+        Storyboard board{"script", {}};
+        board.merge({Panel{"A"}, Panel{"B"}});
+        board.panels[1].approved = true;
+        board.merge({Panel{"C"}});
+        QCOMPARE(board.panels.size(), size_t(2));
+        QCOMPARE(board.panels[0].title, QString("B"));
+        QTemporaryDir dir;
+        QVERIFY(saveStoryboard(dir.path(), board));
+        const auto r = loadStoryboard(dir.path());
+        QVERIFY(r);
+        QVERIFY(r.value().panels[0].approved);
+        QCOMPARE(r.value().script, board.script);
+        QFile file(dir.filePath("storyboard.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{bad");
+        file.close();
+        QVERIFY(!loadStoryboard(dir.path()));
     }
     void rejectsBadFile() {
         QTemporaryFile f;

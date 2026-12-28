@@ -4,6 +4,7 @@
 #include "app/WaveView.h"
 #include "ai/GoogleImage.h"
 #include "core/Characters.h"
+#include "app/StoryboardDialog.h"
 #include "core/Svg.h"
 #include "core/Video.h"
 #include <QtWidgets>
@@ -282,6 +283,7 @@ MainWindow::MainWindow() {
     auto* studio = menuBar()->addMenu("&AI Studio");
     studio->addAction("Generate image (Google)…", this, [this] { generateImage(); });
     studio->addAction("Generate voice (Google)…", this, [this] { generateSpeech(); });
+    studio->addAction("Storyboard…", this, [this] { openStoryboard(); });
     studio->addAction("Characters…", this, [this] { editCharacter(); });
     studio->addAction("Google API key…", this, [this] {
         bool ok = false;
@@ -848,6 +850,55 @@ void MainWindow::generateSpeech() {
     commit(before, "Add voice");
     statusBar()->showMessage(QString("Voice added at frame %1, lasting %2 frames")
         .arg(frame).arg(qCeil(wave.value().seconds * scene.fps)), 8000);
+}
+
+void MainWindow::openStoryboard() {
+    stop();
+    if (filePath.isEmpty() && !saveFile(true)) return;
+    const auto folder = QFileInfo(filePath).absolutePath();
+    const auto loaded = aas::loadStoryboard(folder);
+    if (!loaded) { QMessageBox::warning(this, "Storyboard", loaded.error()); return; }
+    auto board = loaded.value();
+    StoryboardDialog dialog(board, [this](const QString& script) -> std::vector<aas::Panel> {
+        aas::ai::StoryboardRequest request;
+        request.script = script.left(100000);
+        request.apiKey = aas::ai::loadKey();
+        if (request.apiKey.isEmpty()) {
+            QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
+            return {};
+        }
+        if (!network) network = new QNetworkAccessManager(this);
+        auto* reply = await(aas::ai::requestStoryboard(*network, request));
+        if (!reply) return {};
+        const auto result = aas::ai::readStoryboard(*reply);
+        if (!result) { QMessageBox::warning(this, "Storyboard", result.error()); return {}; }
+        return aas::panelsFromJson(result.value());
+    }, this);
+    const bool create = dialog.exec() == QDialog::Accepted;
+    dialog.read();
+    if (create) {  // one new scene per approved panel that has none yet
+        auto all = project();
+        const auto exists = [&](const QString& name) {
+            return std::any_of(all.begin(), all.end(), [&](const aas::Scene& s) { return s.name == name; });
+        };
+        const auto first = all.size();
+        int number = 1;
+        for (auto& panel : board.panels) {
+            if (!panel.approved || (!panel.link.isEmpty() && exists(panel.link))) continue;
+            aas::Scene next;
+            next.width = scene.width;
+            next.height = scene.height;
+            next.fps = scene.fps;
+            next.frames = std::clamp(qRound(panel.seconds * scene.fps), 1, 100000);
+            do next.name = QString("Shot %1: %2").arg(number++).arg(panel.title.left(60));
+            while (exists(next.name));
+            panel.link = next.name;
+            all.push_back(next);
+        }
+        if (all.size() > first) changeScenes(all, int(first), "Create scenes from storyboard");
+    }
+    const auto saved = aas::saveStoryboard(folder, board);
+    if (!saved) QMessageBox::warning(this, "Storyboard", saved.error());
 }
 
 void MainWindow::editCharacter() {
