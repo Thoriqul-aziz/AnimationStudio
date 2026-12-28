@@ -1,4 +1,5 @@
 #pragma once
+#include "core/Recovery.h"
 #include "core/Scene.h"
 #include <QElapsedTimer>
 #include <QMainWindow>
@@ -43,6 +44,8 @@ public:
     void stop();
     bool playing() const { return timer.isActive(); }
     bool openFile(const QString& path);
+    void autosave();
+    void offerRecovery();  // call once after startup
 protected:
     void closeEvent(QCloseEvent* event) override;
 private:
@@ -83,6 +86,8 @@ private:
     int startFrame = 0;
     std::vector<aas::Shape> clipboard;
     QString filePath;
+    std::unique_ptr<aas::RecoveryStore> recovery;
+    QTimer autosaveTimer;
     struct Voice { QMediaPlayer* player; bool started = false; };
     std::vector<Voice> voices;  // one per audio track
     void startPlayback(int from);

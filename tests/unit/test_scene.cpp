@@ -917,6 +917,33 @@ private slots:
         sc.shapes[3].name = "Dot";
         QVERIFY(!cueLevels(sc, group, cues, track));
     }
+    void recoveryAndBackups() {
+        QTemporaryDir dir;
+        const auto folder = dir.filePath("recovery");
+        Scene sc;
+        sc.frames = 7;
+        {
+            RecoveryStore crashed(folder);
+            QVERIFY(crashed.write({sc}, "/x/film.animproj"));
+            QVERIFY(RecoveryStore(folder).orphans().empty());  // still owned
+        }  // gone without discard(), like a crash
+        const auto left = RecoveryStore(folder).orphans();
+        QCOMPARE(left.size(), size_t(1));
+        QCOMPARE(left[0].original, QString("/x/film.animproj"));
+        QCOMPARE(load(left[0].file).value().frames, 7);
+        RecoveryStore::remove(left[0]);
+        QVERIFY(RecoveryStore(folder).orphans().empty());
+
+        const auto path = dir.filePath("p.animproj");
+        for (int frames = 1; frames <= 5; ++frames) {
+            rotateBackups(path);
+            sc.frames = frames;
+            QVERIFY(save(sc, path));
+        }
+        QCOMPARE(load(path + ".bak1").value().frames, 4);
+        QCOMPARE(load(path + ".bak3").value().frames, 2);
+        QVERIFY(!QFile::exists(path + ".bak4"));
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

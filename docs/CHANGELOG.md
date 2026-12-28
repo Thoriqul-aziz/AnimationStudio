@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.32.0
+- Autosave every minute, crash recovery, three backups per project.
 ## 0.31.0
 - Speech-sound lip-sync with external Rhubarb.
 ## 0.30.0

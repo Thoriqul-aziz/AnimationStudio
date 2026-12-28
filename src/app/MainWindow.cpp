@@ -229,7 +229,7 @@ MainWindow::MainWindow() {
     file->addAction("New", QKeySequence::New, this, [this] { if (maybeSave()) reset({aas::Scene{}}, {}); });
     file->addAction("Open…", QKeySequence::Open, this, [this] {
         if (!maybeSave()) return;
-        const auto p = QFileDialog::getOpenFileName(this, "Open", {}, "Projects (*.animproj)");
+        const auto p = QFileDialog::getOpenFileName(this, "Open", {}, "Projects (*.animproj);;Backups (*.bak1 *.bak2 *.bak3)");
         if (!p.isEmpty()) openFile(p);
     });
     file->addAction("Save", QKeySequence::Save, this, [this] { saveFile(false); });
@@ -435,6 +435,10 @@ MainWindow::MainWindow() {
     });
     connect(&history, &QUndoStack::cleanChanged, this, [this](bool clean) { setWindowModified(!clean); });
     setWindowTitle("AI Animation Studio[*]");
+    recovery = std::make_unique<aas::RecoveryStore>(
+        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/recovery");
+    connect(&autosaveTimer, &QTimer::timeout, this, &MainWindow::autosave);
+    autosaveTimer.start(60 * 1000);
     restoreGeometry(QSettings().value("window/geometry").toByteArray());
     restoreState(QSettings().value("window/state").toByteArray());
     refresh();
@@ -662,10 +666,36 @@ void MainWindow::refresh() {
 }
 
 void MainWindow::reset(std::vector<aas::Scene> next, const QString& path) {
+    recovery->discard();  // the old project was saved or deliberately dropped
     filePath = path;
     history.clear();
     setWindowModified(false);
     setProject(std::move(next), 0);
+}
+
+void MainWindow::autosave() {
+    if (history.isClean()) return recovery->discard();
+    const auto r = recovery->write(project(), filePath);
+    if (!r) statusBar()->showMessage("Autosave failed: " + r.error(), 10000);
+}
+
+void MainWindow::offerRecovery() {
+    for (const auto& entry : recovery->orphans()) {
+        const auto name = entry.original.isEmpty() ? QString("an unsaved project") : entry.original;
+        const auto answer = QMessageBox::question(this, "Recover work",
+            "The app closed with unsaved changes to " + name + " ("
+                + QFileInfo(entry.file).lastModified().toString("yyyy-MM-dd HH:mm") + "). Restore them?",
+            QMessageBox::Yes | QMessageBox::Discard | QMessageBox::Cancel);
+        if (answer == QMessageBox::Discard) { aas::RecoveryStore::remove(entry); continue; }
+        if (answer != QMessageBox::Yes) continue;  // keep it for next time
+        const auto r = aas::loadProject(entry.file);
+        if (!r) { QMessageBox::warning(this, "Recovery failed", r.error() + "\n" + entry.file); continue; }
+        reset(r.value(), entry.original);
+        history.resetClean();
+        setWindowModified(true);
+        if (recovery->write(project(), filePath)) aas::RecoveryStore::remove(entry);
+        return;
+    }
 }
 
 bool MainWindow::openFile(const QString& path) {
@@ -685,10 +715,12 @@ bool MainWindow::saveFile(bool askPath) {
         if (!d.exec()) return false;
         path = d.selectedFiles().value(0);
     }
+    aas::rotateBackups(path);
     const auto r = aas::saveProject(project(), path);
     if (!r) { QMessageBox::warning(this, "Save failed", r.error()); return false; }
     filePath = path;
     history.setClean();
+    recovery->discard();
     return true;
 }
 
@@ -1159,6 +1191,8 @@ void MainWindow::exportVideo() {
 
 void MainWindow::closeEvent(QCloseEvent* e) {
     if (!maybeSave()) return e->ignore();
+    autosaveTimer.stop();
+    recovery->discard();
     QSettings().setValue("window/geometry", saveGeometry());
     QSettings().setValue("window/state", saveState());
     e->accept();

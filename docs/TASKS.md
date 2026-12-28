@@ -22,6 +22,8 @@
 - [x] P4.5: storyboard assistant (panel illustrations done; sketches later)
 - [x] P5.1: loudness lip-sync to editable keys
 - [x] P5.2: speech-sound lip-sync through Rhubarb (dialogue text input later)
+- [x] P6.1: autosave, crash recovery, backups
+- [ ] P6.2: installer
 - [ ] P4.6: Windows check with a real key, AI queue
 - [x] P3.7: batch render of all scenes (pause, history, job selection later)
 - [x] P3.3: MP4 export with audio (current scene; queue later)
