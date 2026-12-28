@@ -10,5 +10,6 @@
 - [x] P2.4: SVG import/export
 - [x] P2.5: clipping masks (hard edges)
 - [x] P2.6: duplicate, cut, copy, paste of shapes
+- [x] P2.7: multiple scenes (sequences, transitions, notes later)
 - [ ] P2.3 (joint limits done): longer IK chains, mesh deformation
 - [ ] P1.6 (freehand, color and Bezier keys, track timeline, groups, Bezier pen done): Bezier paths, groups, color and Bezier keys, track timeline

@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.14.0
+- Multiple scenes; project format version 9. Export covers the current scene.
 ## 0.13.0
 - Duplicate, cut, copy, paste.
 ## 0.12.0

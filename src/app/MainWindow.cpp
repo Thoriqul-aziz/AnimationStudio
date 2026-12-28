@@ -9,12 +9,30 @@ namespace {
 class Edit : public QUndoCommand {
 public:
     Edit(MainWindow& w, aas::Scene b, const QString& what)
-        : QUndoCommand(what), win(w), before(std::move(b)), after(w.scene) {}
-    void undo() override { win.scene = before; win.refresh(); }
-    void redo() override { win.scene = after; win.refresh(); }
+        : QUndoCommand(what), win(w), index(w.current), before(std::move(b)), after(w.scene) {}
+    void undo() override { apply(before); }
+    void redo() override { apply(after); }
+private:
+    void apply(const aas::Scene& state) {
+        win.switchTo(index);
+        win.scene = state;
+        win.refresh();
+    }
+    MainWindow& win;
+    int index;
+    aas::Scene before, after;
+};
+// Adding, deleting or reordering scenes.
+class ProjectEdit : public QUndoCommand {
+public:
+    ProjectEdit(MainWindow& w, std::vector<aas::Scene> next, int to, const QString& what)
+        : QUndoCommand(what), win(w), before(w.project()), after(std::move(next)), from(w.current), to(to) {}
+    void undo() override { win.setProject(before, from); }
+    void redo() override { win.setProject(after, to); }
 private:
     MainWindow& win;
-    aas::Scene before, after;
+    std::vector<aas::Scene> before, after;
+    int from, to;
 };
 }
 
@@ -37,6 +55,55 @@ MainWindow::MainWindow() {
     };
     layers->setSelectionMode(QAbstractItemView::ExtendedSelection);
     dock("Layers", Qt::LeftDockWidgetArea, layers);
+
+    sceneList = new QListWidget;
+    auto* scenesPanel = new QWidget;
+    auto* scenesLayout = new QVBoxLayout(scenesPanel);
+    scenesLayout->addWidget(sceneList);
+    const auto sceneButton = [&](const QString& text, auto action) {
+        auto* b = new QPushButton(text);
+        scenesLayout->addWidget(b);
+        connect(b, &QPushButton::clicked, this, action);
+    };
+    sceneButton("Add scene", [this] {
+        auto all = project();
+        aas::Scene next;
+        next.width = scene.width;
+        next.height = scene.height;
+        next.fps = scene.fps;
+        all.insert(all.begin() + current + 1, next);
+        changeScenes(all, current + 1, "Add scene");
+    });
+    sceneButton("Duplicate scene", [this] {
+        auto all = project();
+        all.insert(all.begin() + current + 1, scene);
+        if (!scene.name.isEmpty()) all[current + 1].name += " copy";
+        changeScenes(all, current + 1, "Duplicate scene");
+    });
+    sceneButton("Rename…", [this] {
+        bool ok = false;
+        const auto name = QInputDialog::getText(this, "Rename scene", "Name", QLineEdit::Normal, scene.name, &ok);
+        if (!ok) return;
+        const auto before = scene;
+        scene.name = name.trimmed();
+        commit(before, "Rename scene");
+    });
+    sceneButton("Move up", [this] {
+        if (current == 0) return;
+        auto all = project();
+        std::swap(all[current], all[current - 1]);
+        changeScenes(all, current - 1, "Move scene");
+    });
+    sceneButton("Delete scene", [this] {
+        auto all = project();
+        if (all.size() < 2) return;
+        all.erase(all.begin() + current);
+        changeScenes(all, std::min(current, int(all.size()) - 1), "Delete scene");
+    });
+    dock("Scenes", Qt::LeftDockWidgetArea, scenesPanel);
+    connect(sceneList, &QListWidget::currentRowChanged, this, [this](int row) {
+        if (row >= 0) switchTo(row);
+    }, Qt::QueuedConnection);
 
     auto* props = new QWidget;
     auto* form = new QFormLayout(props);
@@ -153,7 +220,7 @@ MainWindow::MainWindow() {
     }, Qt::QueuedConnection);  // refresh() rebuilds the list, so not inside its own signal
 
     auto* file = menuBar()->addMenu("&File");
-    file->addAction("New", QKeySequence::New, this, [this] { if (maybeSave()) reset({}, {}); });
+    file->addAction("New", QKeySequence::New, this, [this] { if (maybeSave()) reset({aas::Scene{}}, {}); });
     file->addAction("Open…", QKeySequence::Open, this, [this] {
         if (!maybeSave()) return;
         const auto p = QFileDialog::getOpenFileName(this, "Open", {}, "Projects (*.animproj)");
@@ -370,7 +437,49 @@ void MainWindow::duplicate() {
     commit(before, "Duplicate");
 }
 
+void MainWindow::switchTo(int index) {
+    if (index == current || index < 0 || index >= int(shots.size())) return;
+    stop();
+    canvas->cancelPen();
+    shots[current] = scene;
+    current = index;
+    scene = shots[current];
+    frame = 0;
+    selected = -1;
+    refresh();
+}
+
+std::vector<aas::Scene> MainWindow::project() const {
+    auto all = shots;
+    all[current] = scene;
+    return all;
+}
+
+void MainWindow::setProject(std::vector<aas::Scene> next, int index) {
+    stop();
+    canvas->cancelPen();
+    shots = std::move(next);
+    current = index;
+    scene = shots[current];
+    frame = 0;
+    selected = -1;
+    refresh();
+}
+
+void MainWindow::changeScenes(std::vector<aas::Scene> next, int index, const QString& what) {
+    history.push(new ProjectEdit(*this, std::move(next), index, what));
+}
+
 void MainWindow::refresh() {
+    {
+        const QSignalBlocker block(sceneList);
+        sceneList->clear();
+        for (int i = 0; i < int(shots.size()); ++i) {
+            const auto& name = i == current ? scene.name : shots[i].name;
+            sceneList->addItem(name.isEmpty() ? QString("Scene %1").arg(i + 1) : name);
+        }
+        sceneList->setCurrentRow(current);
+    }
     const int n = int(scene.shapes.size());
     if (selected >= n) selected = -1;
     frame = std::min(frame, scene.frames - 1);
@@ -401,20 +510,15 @@ void MainWindow::refresh() {
     curve->update();
 }
 
-void MainWindow::reset(aas::Scene next, const QString& path) {
-    stop();
-    canvas->cancelPen();
-    scene = std::move(next);
+void MainWindow::reset(std::vector<aas::Scene> next, const QString& path) {
     filePath = path;
-    frame = 0;
-    selected = -1;
     history.clear();
     setWindowModified(false);
-    refresh();
+    setProject(std::move(next), 0);
 }
 
 bool MainWindow::openFile(const QString& path) {
-    auto r = aas::load(path);
+    auto r = aas::loadProject(path);
     if (!r) { QMessageBox::warning(this, "Open failed", r.error()); return false; }
     reset(r.value(), path);
     return true;
@@ -430,7 +534,7 @@ bool MainWindow::saveFile(bool askPath) {
         if (!d.exec()) return false;
         path = d.selectedFiles().value(0);
     }
-    const auto r = aas::save(scene, path);
+    const auto r = aas::saveProject(project(), path);
     if (!r) { QMessageBox::warning(this, "Save failed", r.error()); return false; }
     filePath = path;
     history.setClean();

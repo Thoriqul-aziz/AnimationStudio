@@ -392,6 +392,44 @@ private slots:
         QCOMPARE(w.scene.shapes.size(), size_t(6));
         w.history.setClean();
     }
+    void multipleScenes() {
+        MainWindow w;
+        const auto click = [&](const QString& text) {
+            for (auto* b : w.findChildren<QPushButton*>())
+                if (b->text() == text) b->click();
+        };
+        const auto edit = [&](int frames) {
+            const auto before = w.scene;
+            w.scene.frames = frames;
+            w.commit(before, "Length");
+        };
+        edit(10);
+        click("Add scene");
+        QCOMPARE(w.current, 1);
+        edit(20);
+        w.switchTo(0);
+        QCOMPARE(w.scene.frames, 10);
+        w.history.undo();  // returns to the scene that was edited
+        QCOMPARE(w.current, 1);
+        QCOMPARE(w.scene.frames, 48);
+        w.history.redo();
+        QTemporaryDir dir;
+        const auto path = dir.filePath("two.animproj");
+        QVERIFY(saveProject(w.project(), path));
+        QVERIFY(w.openFile(path));
+        QCOMPARE(w.project().size(), size_t(2));
+        QCOMPARE(w.project()[1].frames, 20);
+        click("Delete scene");
+        QCOMPARE(w.project().size(), size_t(1));
+        w.history.undo();
+        QCOMPARE(w.project()[0].frames, 10);
+        QFile old(dir.filePath("old.animproj"));
+        QVERIFY(old.open(QIODevice::WriteOnly));
+        old.write("{\"version\":1,\"width\":10,\"height\":10,\"fps\":24,\"frames\":5,\"shapes\":[]}");
+        old.close();
+        QCOMPARE(load(old.fileName()).value().frames, 5);
+        w.history.setClean();
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

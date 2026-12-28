@@ -27,6 +27,11 @@ public:
     aas::Key key(double value) const;  // new key with the chosen easing
     void commit(const aas::Scene& before, const QString& what);
     void refresh();
+    int current = 0;  // index of the scene being edited
+    void switchTo(int index);
+    std::vector<aas::Scene> project() const;  // every scene, including unsynced edits
+    void setProject(std::vector<aas::Scene> next, int index);
+    void changeScenes(std::vector<aas::Scene> next, int index, const QString& what);
     void duplicate();
     void copy();
     void cut();
@@ -38,7 +43,9 @@ protected:
 private:
     bool maybeSave();
     bool saveFile(bool askPath);
-    void reset(aas::Scene next, const QString& path);
+    void reset(std::vector<aas::Scene> next, const QString& path);
+    std::vector<aas::Scene> shots{1};  // shots[current] is stale; use project()
+    QListWidget* sceneList;
     void exportFrames();
     Canvas* canvas;
     QListWidget* layers;

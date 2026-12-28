@@ -333,7 +333,8 @@ bool fromJson(const QJsonValue& v, Track& t) {
 }
 }
 
-Result<bool> save(const Scene& scene, const QString& path) {
+namespace {
+QJsonObject sceneToJson(const Scene& scene) {
     QJsonArray shapes;
     for (const auto& s : scene.shapes) {
         QJsonArray tracks;
@@ -349,26 +350,19 @@ Result<bool> save(const Scene& scene, const QString& path) {
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
             {"h", s.size.height()}, {"tracks", tracks}});
     }
-    const QJsonObject root{{"version", 8}, {"width", scene.width}, {"height", scene.height},
+    return {{"name", scene.name}, {"width", scene.width}, {"height", scene.height},
         {"fps", scene.fps}, {"frames", scene.frames}, {"shapes", shapes}};
-    QSaveFile file(path);  // atomic: the old file survives a failed write
-    const auto data = QJsonDocument(root).toJson();
-    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
-        return Result<bool>::fail(file.errorString());
-    return Result<bool>::ok(true);
 }
 
-Result<Scene> load(const QString& path) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) return Result<Scene>::fail(file.errorString());
-    const auto root = QJsonDocument::fromJson(file.readAll()).object();
+Result<Scene> sceneFromJson(const QJsonObject& root) {
     Scene sc;
+    sc.name = root["name"].toString();
     sc.width = root["width"].toInt();
     sc.height = root["height"].toInt();
     sc.fps = root["fps"].toInt();
     sc.frames = root["frames"].toInt();
     const auto in = [](int v, int max) { return v >= 1 && v <= max; };
-    if (!in(root["version"].toInt(), 8) || !in(sc.width, 8192) || !in(sc.height, 8192)
+    if (!in(sc.width, 8192) || !in(sc.height, 8192)
         || !in(sc.fps, 240) || !in(sc.frames, 100000))
         return Result<Scene>::fail("Not a supported project");
     for (const auto& v : root["shapes"].toArray()) {
@@ -417,6 +411,43 @@ Result<Scene> load(const QString& path) {
             if (++steps > int(sc.shapes.size())) return Result<Scene>::fail("Parent loop: " + s.name);
     }
     return Result<Scene>::ok(std::move(sc));
+}
+}  // namespace
+
+Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
+    QJsonArray list;
+    for (const auto& scene : scenes) list.append(sceneToJson(scene));
+    const auto data = QJsonDocument(QJsonObject{{"version", 9}, {"scenes", list}}).toJson();
+    QSaveFile file(path);  // atomic: the old file survives a failed write
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+        return Result<bool>::fail(file.errorString());
+    return Result<bool>::ok(true);
+}
+
+Result<std::vector<Scene>> loadProject(const QString& path) {
+    using Out = Result<std::vector<Scene>>;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
+    const auto root = QJsonDocument::fromJson(file.readAll()).object();
+    const int version = root["version"].toInt();
+    if (version < 1 || version > 9) return Out::fail("Not a supported project");
+    // Before version 9 the file was a single scene.
+    const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
+    if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");
+    std::vector<Scene> scenes;
+    for (const auto& item : list) {
+        auto r = sceneFromJson(item.toObject());
+        if (!r) return Out::fail(r.error());
+        scenes.push_back(r.value());
+    }
+    return Out::ok(std::move(scenes));
+}
+
+Result<bool> save(const Scene& scene, const QString& path) { return saveProject({scene}, path); }
+
+Result<Scene> load(const QString& path) {
+    const auto r = loadProject(path);
+    return r ? Result<Scene>::ok(r.value().front()) : Result<Scene>::fail(r.error());
 }
 
 Result<int> exportPng(const Scene& scene, const QString& directory,

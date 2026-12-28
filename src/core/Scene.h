@@ -60,6 +60,7 @@ struct Shape {
 struct Scene {
     int width = 1280, height = 720, fps = 24, frames = 48;
     std::vector<Shape> shapes;  // bottom to top
+    QString name;
     int parentIndex(int i) const;
     int depth(int i) const;
     bool isMask(int i) const;
@@ -80,7 +81,9 @@ struct Scene {
 
 void paint(QPainter& painter, const Scene& scene, int frame);
 Result<bool> save(const Scene& scene, const QString& path);
-Result<Scene> load(const QString& path);
+Result<Scene> load(const QString& path);  // first scene only
+Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path);
+Result<std::vector<Scene>> loadProject(const QString& path);
 // Writes frame_00000.png onward. keepGoing gets the count done; false cancels.
 Result<int> exportPng(const Scene& scene, const QString& directory,
                       const std::function<bool(int)>& keepGoing = {});
