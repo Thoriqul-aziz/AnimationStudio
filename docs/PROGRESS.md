@@ -18,6 +18,7 @@
 | Duplicate, cut, copy, paste | Tested on Linux (shortcuts not tested) |
 | Multiple scenes | Add, delete, undo, file tested on Linux; rename, duplicate, reorder not tested |
 | Blur, drop shadow | Rendering and file tested on Linux; not in SVG export; speed not measured |
+| Bone skinning | Deformation and file tested on Linux; bind menu not tested |
 | Zoom/pan | Implemented, not tested |
 | Logging with secret redaction | Tested on Linux |
 | Windows build, CI | Written, never run |

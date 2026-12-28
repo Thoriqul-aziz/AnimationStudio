@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.16.0
+- Paths bend with bones; project format version 11.
 ## 0.15.0
 - Animatable blur and drop shadow; project format version 10.
 ## 0.14.0

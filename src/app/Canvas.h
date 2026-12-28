@@ -48,6 +48,7 @@ protected:
             p.setPen(QPen(Qt::darkYellow, 0, Qt::DashLine));
             p.setBrush(Qt::NoBrush);
             if (s.group) p.drawRect(win.scene.bounds(win.selected, win.frame));
+            else if (win.scene.skinned(win.selected)) p.drawPath(win.scene.canvasPath(win.selected, win.frame));
             else if (!s.bone) {
                 p.setTransform(win.scene.world(win.selected, win.frame), true);
                 p.drawRect(s.localRect());
@@ -153,7 +154,9 @@ protected:
             for (int i = int(shapes.size()) - 1; i >= 0 && win.selected < 0; --i) {
                 const auto& s = shapes[i];
                 const QPointF local = win.scene.world(i, win.frame).inverted().map(start);
-                if (!s.group && !s.bone && s.localRect().contains(local))
+                const bool inside = win.scene.skinned(i)
+                    ? win.scene.bounds(i, win.frame).contains(start) : s.localRect().contains(local);
+                if (!s.group && !s.bone && inside)
                     win.selected = i;
             }
             // A click picks the outermost group; Alt-click picks the shape itself.
@@ -252,7 +255,8 @@ private:
     }
     int boneMode = 0;  // 1 rotate, 2 IK, 3 create
     aas::Shape* path() const {
-        if (win.selected < 0 || win.scene.shapes[win.selected].nodes.empty()) return nullptr;
+        if (win.selected < 0 || win.scene.shapes[win.selected].nodes.empty()
+            || win.scene.skinned(win.selected)) return nullptr;  // unbind to edit points
         return &win.scene.shapes[win.selected];
     }
     QPointF toLocal(QPointF screen) const {

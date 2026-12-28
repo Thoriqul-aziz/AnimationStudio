@@ -458,6 +458,32 @@ private slots:
         QVERIFY(save(sc, dir.filePath("f.animproj")));
         QCOMPARE(load(dir.filePath("f.animproj")).value().shapes[0].at(Blur, 0), 12.0);
     }
+    void skinning() {
+        Scene sc;
+        Shape art, upper, lower;
+        art.nodes = {{{0, -10}, {}, {}}, {{200, -10}, {}, {}}, {{200, 10}, {}, {}}, {{0, 10}, {}, {}}};
+        art.closed = true;
+        upper.bone = lower.bone = true;
+        upper.id = 1;
+        upper.tip = lower.tip = {100, 0};
+        lower.id = 2;
+        lower.parent = 1;
+        lower.pivot = {100, 0};
+        sc.shapes = {art, upper, lower};
+        QVERIFY(sc.bind(0, {1, 2}, 0));
+        sc.shapes[2].tracks[Rotation][0] = {90, Interp::Linear};
+        const auto path = sc.canvasPath(0, 0);
+        QVERIFY(QLineF(path.elementAt(0), QPointF(0, -10)).length() < 0.1);   // stays with upper
+        QVERIFY(QLineF(path.elementAt(3 * 1), QPointF(110, 100)).length() < 0.5);  // follows lower
+        QTemporaryDir dir;
+        QVERIFY(save(sc, dir.filePath("s.animproj")));
+        const auto r = load(dir.filePath("s.animproj"));
+        QVERIFY(r);
+        QCOMPARE(r.value().canvasPath(0, 0), path);
+        QVERIFY(!sc.bind(0, {2}, 0));  // posed bone
+        sc.remove(1);
+        QVERIFY(!sc.skinned(0));
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

@@ -237,16 +237,16 @@ Result<bool> exportSvg(const Scene& scene, int frame, const QString& path) {
             xml.writeStartElement("clipPath");
             xml.writeAttribute("id", id);
             xml.writeEmptyElement("path");
-            xml.writeAttribute("d", data(scene.world(k, frame).map(scene.shapes[k].outline())));
+            xml.writeAttribute("d", data(scene.canvasPath(k, frame)));
             xml.writeEndElement();
             xml.writeStartElement("g");
             xml.writeAttribute("clip-path", "url(#" + id + ")");
         }
-        const bool filled = s.stroke.isEmpty() && (s.nodes.empty() || s.closed);
-        const QTransform m = scene.world(i, frame);
+        const bool filled = s.filled();
+        const QTransform m = scene.skinned(i) ? QTransform() : scene.world(i, frame);
         const QColor c = s.colorAt(frame);
         xml.writeEmptyElement("path");
-        xml.writeAttribute("d", data(s.outline()));
+        xml.writeAttribute("d", data(scene.skinned(i) ? scene.canvasPath(i, frame) : s.outline()));
         xml.writeAttribute("transform", QString("matrix(%1 %2 %3 %4 %5 %6)")
             .arg(m.m11()).arg(m.m12()).arg(m.m21()).arg(m.m22()).arg(m.dx()).arg(m.dy()));
         xml.writeAttribute("fill", filled ? c.name() : "none");

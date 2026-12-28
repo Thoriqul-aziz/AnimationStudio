@@ -305,6 +305,27 @@ MainWindow::MainWindow() {
         }
         commit(before, "Attach to bone");
     });
+    edit->addAction("Bind to bones (bend)", QKeySequence("Ctrl+Shift+B"), this, [this] {
+        std::vector<int> art, bones;
+        for (auto* item : layers->selectedItems()) {
+            const int i = int(scene.shapes.size()) - 1 - layers->row(item);
+            (scene.shapes[i].bone ? bones : art).push_back(i);
+        }
+        const auto before = scene;
+        bool ok = !art.empty();
+        for (int i : art) ok = ok && scene.bind(i, bones, frame);
+        if (!ok) {
+            scene = before;
+            return statusBar()->showMessage("Select unposed bones and unparented artwork", 5000);
+        }
+        commit(before, "Bind to bones");
+    });
+    edit->addAction("Unbind from bones", this, [this] {
+        if (selected < 0 || !scene.skinned(selected)) return;
+        const auto before = scene;
+        scene.shapes[selected].skin.clear();
+        commit(before, "Unbind");
+    });
     edit->addAction("Joint limits…", this, [this] {
         if (selected < 0 || !scene.shapes[selected].bone)
             return statusBar()->showMessage("Select a bone first", 5000);
@@ -410,6 +431,7 @@ void MainWindow::cut() {
     const auto before = scene;
     const auto all = scene.subtree(selected);
     for (auto it = all.rbegin(); it != all.rend(); ++it) scene.shapes.erase(scene.shapes.begin() + *it);
+    scene.pruneSkin();
     selected = -1;
     commit(before, "Cut");
 }
@@ -419,7 +441,10 @@ void MainWindow::paste() {
     auto parts = clipboard;
     std::set<int> ids;
     for (const auto& s : parts) if (s.id) ids.insert(s.id);
-    for (auto& s : parts) if (!ids.count(s.parent)) s.parent = 0;  // lands at top level
+    for (auto& s : parts) {
+        if (!ids.count(s.parent)) s.parent = 0;  // lands at top level
+        std::erase_if(s.skin, [&](int id) { return !ids.count(id); });
+    }
     const auto before = scene;
     selected = scene.insert(std::move(parts), int(scene.shapes.size()));
     commit(before, "Paste");

@@ -29,6 +29,8 @@ struct Node { QPointF p, in, out; };  // handles are offsets from p
 struct Shape {
     std::vector<Node> nodes;  // Bezier path when not empty
     bool closed = false;
+    std::vector<int> skin;  // bone ids that bend this shape
+    bool filled() const { return stroke.isEmpty() && (nodes.empty() || closed); }
     bool mask = false;  // inside a group: clips the other members, not drawn
     QPainterPath outline() const;  // any shape kind, local coordinates
     QPainterPath path() const;
@@ -64,6 +66,10 @@ struct Scene {
     int parentIndex(int i) const;
     int depth(int i) const;
     bool isMask(int i) const;
+    bool skinned(int i) const { return !shapes[i].skin.empty(); }
+    QPainterPath canvasPath(int i, int frame) const;  // posed outline
+    bool bind(int i, const std::vector<int>& bones, int frame);  // bones must be at rest
+    void pruneSkin();  // forget bones that no longer exist
     std::vector<int> masksOn(int i) const;
     QTransform world(int i, int frame) const;
     double opacity(int i, int frame) const;
