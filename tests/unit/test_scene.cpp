@@ -3,6 +3,7 @@
 #include "core/Svg.h"
 #include "core/Characters.h"
 #include "core/Storyboard.h"
+#include "core/LipSync.h"
 #include <QTcpServer>
 #include <QTcpSocket>
 #include "core/Wav.h"
@@ -858,6 +859,29 @@ private slots:
         QCOMPARE(scene.shapes[0].size, QSizeF(1280, 720));
         p.image.clear();
         QVERIFY(sceneFromPanel(p, Scene{}).shapes.empty());
+    }
+    void lipSyncFromLoudness() {
+        Waveform wave;
+        wave.seconds = 1;
+        wave.peaks.assign(201, 0);
+        for (int i = 50; i < 100; ++i) wave.peaks[i] = 0.3f;   // 0.25–0.5 s soft
+        for (int i = 100; i < 150; ++i) wave.peaks[i] = 0.9f;  // 0.5–0.75 s loud
+        AudioTrack track;
+        track.start = 10;
+        const auto levels = mouthLevels(wave, track, 20, 40, 3);
+        QCOMPARE(levels[9], 0);
+        QCOMPARE(levels[12], 0);
+        QCOMPARE(levels[17], 1);
+        QCOMPARE(levels[22], 2);
+        QCOMPARE(levels[28], 0);
+        Scene sc;
+        sc.shapes = {Shape{}, Shape{}, Shape{}};
+        const int group = sc.group({0, 1, 2}, 0);
+        QVERIFY(applyLipSync(sc, group, levels));
+        for (int f = 0; f < 40; ++f)
+            for (int n = 0; n < 3; ++n)
+                QCOMPARE(sc.shapes[n].at(Opacity, f), levels[f] == n ? 1.0 : 0.0);  // one at a time
+        QVERIFY(!applyLipSync(sc, 0, levels));  // not a group
     }
     void rejectsBadFile() {
         QTemporaryFile f;

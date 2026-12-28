@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.30.0
+- Offline loudness-based lip-sync.
 ## 0.29.0
 - Storyboard panel illustrations, carried into created scenes.
 ## 0.28.0

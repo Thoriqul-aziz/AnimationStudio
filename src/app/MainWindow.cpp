@@ -4,6 +4,7 @@
 #include "app/WaveView.h"
 #include "ai/GoogleImage.h"
 #include "core/Characters.h"
+#include "core/LipSync.h"
 #include "app/StoryboardDialog.h"
 #include "core/Svg.h"
 #include "core/Video.h"
@@ -283,6 +284,7 @@ MainWindow::MainWindow() {
     auto* studio = menuBar()->addMenu("&AI Studio");
     studio->addAction("Generate image (Google)…", this, [this] { generateImage(); });
     studio->addAction("Generate voice (Google)…", this, [this] { generateSpeech(); });
+    studio->addAction("Lip-sync mouth group (offline)…", this, [this] { lipSync(); });
     studio->addAction("Storyboard…", this, [this] { openStoryboard(); });
     studio->addAction("Characters…", this, [this] { editCharacter(); });
     studio->addAction("Google API key…", this, [this] {
@@ -850,6 +852,34 @@ void MainWindow::generateSpeech() {
     commit(before, "Add voice");
     statusBar()->showMessage(QString("Voice added at frame %1, lasting %2 frames")
         .arg(frame).arg(qCeil(wave.value().seconds * scene.fps)), 8000);
+}
+
+void MainWindow::lipSync() {
+    stop();
+    const auto shapes = aas::mouthShapes(scene, selected);
+    if (shapes.size() < 2 || scene.audio.empty()) {
+        QMessageBox::information(this, "Lip-sync", "Select a group of at least two mouth shapes, ordered "
+            "closed (bottom) to widest (top), in a scene with dialogue audio.");
+        return;
+    }
+    QStringList names;
+    for (int i = 0; i < int(scene.audio.size()); ++i)
+        names << QString("%1. %2").arg(i + 1).arg(QFileInfo(scene.audio[i].path).fileName());
+    bool ok = true;
+    const auto chosen = names.size() == 1 ? names[0]
+        : QInputDialog::getItem(this, "Lip-sync", "Dialogue track", names, 0, false, &ok);
+    if (!ok) return;
+    const auto& track = scene.audio[names.indexOf(chosen)];
+    const auto wave = aas::readWav(track.path);
+    if (!wave) { QMessageBox::warning(this, "Lip-sync", wave.error()); return; }
+    const bool animated = std::any_of(shapes.begin(), shapes.end(),
+        [&](int i) { return !scene.shapes[i].tracks[aas::Opacity].empty(); });
+    if (animated && QMessageBox::question(this, "Lip-sync",
+            "Replace the existing opacity animation of these mouth shapes?") != QMessageBox::Yes) return;
+    const auto before = scene;
+    aas::applyLipSync(scene, selected, aas::mouthLevels(wave.value(), track, scene.fps, scene.frames,
+                                                        int(shapes.size())));
+    commit(before, "Lip-sync");
 }
 
 void MainWindow::openStoryboard() {

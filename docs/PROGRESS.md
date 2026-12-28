@@ -30,6 +30,7 @@
 | Reference images | Request format tested on fake server; dialog not tested |
 | Google voice generation | Request and reply tested on fake server; dialog not tested; never called Google |
 | Panel illustrations | Prompt, file and scene building tested on Linux; button not tested |
+| Loudness lip-sync | Core tested on Linux; menu not tested, not tried on real speech |
 | Storyboard assistant | Request, merge and file tested on Linux; dialog and scene creation not tested; never called Google |
 | Character library | Files tested on Linux; dialogs not tested |
 | Credential Manager key storage | Written, never compiled (Windows only) |

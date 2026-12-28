@@ -59,6 +59,7 @@ private:
     void editCharacter();
     void generateSpeech();
     void openStoryboard();
+    void lipSync();
     QString lastLine;
     QNetworkReply* await(QNetworkReply* reply);  // modal wait; null if cancelled
     QString lastPrompt;
