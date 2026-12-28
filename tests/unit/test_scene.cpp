@@ -835,6 +835,30 @@ private slots:
         file.close();
         QVERIFY(!loadStoryboard(dir.path()));
     }
+    void storyboardIllustrations() {
+        Panel p;
+        p.imagePrompt = "A fox waves";
+        p.characters = "fox, Owl";
+        p.seconds = 2;
+        QStringList references;
+        const std::vector<Character> library{{"Fox", "", "blue scarf", "", "", "", {"f.png"}, {}},
+                                             {"Cat", "", "", "", "", "", {"c.png"}, {}}};
+        const auto prompt = illustrationPrompt(p, library, references);
+        QVERIFY(prompt.contains("blue scarf") && !prompt.contains("Cat"));
+        QCOMPARE(references, QStringList{"f.png"});
+        QTemporaryDir dir;
+        QImage art(160, 90, QImage::Format_RGB32);
+        art.fill(Qt::red);
+        p.image = dir.filePath("a.png");
+        QVERIFY(art.save(p.image));
+        QVERIFY(saveStoryboard(dir.path(), {"s", {p}}));
+        QCOMPARE(loadStoryboard(dir.path()).value().panels[0].image, p.image);
+        const auto scene = sceneFromPanel(p, Scene{});
+        QCOMPARE(scene.frames, 48);
+        QCOMPARE(scene.shapes[0].size, QSizeF(1280, 720));
+        p.image.clear();
+        QVERIFY(sceneFromPanel(p, Scene{}).shapes.empty());
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

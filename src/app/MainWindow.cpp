@@ -873,6 +873,31 @@ void MainWindow::openStoryboard() {
         const auto result = aas::ai::readStoryboard(*reply);
         if (!result) { QMessageBox::warning(this, "Storyboard", result.error()); return {}; }
         return aas::panelsFromJson(result.value());
+    }, [this, folder](const aas::Panel& panel) -> QString {
+        aas::ai::ImageRequest request;
+        request.apiKey = aas::ai::loadKey();
+        if (request.apiKey.isEmpty()) {
+            QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
+            return {};
+        }
+        const auto library = aas::loadCharacters(folder);
+        QStringList references;
+        request.prompt = aas::illustrationPrompt(panel,
+            library ? library.value() : std::vector<aas::Character>{}, references);
+        for (const auto& path : references.mid(0, aas::ai::ImageRequest::kMaxReferences))
+            if (const QImage image(path); !image.isNull()) request.references << image;
+        request.aspect = scene.width > scene.height ? "16:9" : scene.width < scene.height ? "9:16" : "1:1";
+        request.model = QSettings().value("google/model", request.model).toString();
+        if (!network) network = new QNetworkAccessManager(this);
+        auto* reply = await(aas::ai::requestImage(*network, request));
+        if (!reply) return {};
+        const auto result = aas::ai::readImage(*reply);
+        if (!result) { QMessageBox::warning(this, "Storyboard", result.error()); return {}; }
+        QDir(folder).mkpath("assets/storyboard");
+        const auto path = folder + "/assets/storyboard/"
+            + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmsszzz") + ".png";
+        if (!result.value().save(path)) { QMessageBox::warning(this, "Storyboard", "Cannot write " + path); return {}; }
+        return path;
     }, this);
     const bool create = dialog.exec() == QDialog::Accepted;
     dialog.read();
@@ -885,11 +910,7 @@ void MainWindow::openStoryboard() {
         int number = 1;
         for (auto& panel : board.panels) {
             if (!panel.approved || (!panel.link.isEmpty() && exists(panel.link))) continue;
-            aas::Scene next;
-            next.width = scene.width;
-            next.height = scene.height;
-            next.fps = scene.fps;
-            next.frames = std::clamp(qRound(panel.seconds * scene.fps), 1, 100000);
+            auto next = aas::sceneFromPanel(panel, scene);
             do next.name = QString("Shot %1: %2").arg(number++).arg(panel.title.left(60));
             while (exists(next.name));
             panel.link = next.name;

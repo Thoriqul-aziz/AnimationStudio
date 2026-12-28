@@ -7,7 +7,8 @@
 class StoryboardDialog : public QDialog {
 public:
     using Analyse = std::function<std::vector<aas::Panel>(const QString&)>;
-    StoryboardDialog(aas::Storyboard& b, const Analyse& analyse, QWidget* parent) : QDialog(parent), board(b) {
+    using Illustrate = std::function<QString(const aas::Panel&)>;  // new image path, or empty
+    StoryboardDialog(aas::Storyboard& b, const Analyse& analyse, const Illustrate& illustrate, QWidget* parent) : QDialog(parent), board(b) {
         setWindowTitle("Storyboard");
         resize(1100, 650);
         auto* layout = new QVBoxLayout(this);
@@ -20,7 +21,23 @@ public:
         table->setHorizontalHeaderLabels({"Approve / title", "Location", "Characters", "Action",
                                           "Dialogue", "Camera", "Seconds", "Image prompt"});
         table->horizontalHeader()->setStretchLastSection(true);
+        table->setIconSize({96, 54});
         layout->addWidget(table, 2);
+        auto* draw = new QPushButton("Illustrate selected panel (sends it to Google; may be charged)");
+        layout->addWidget(draw);
+        connect(draw, &QPushButton::clicked, this, [this, illustrate] {
+            const int row = table->currentRow();
+            if (row < 0) return;
+            read();
+            auto& panel = board.panels[row];
+            if (panel.approved && !panel.image.isEmpty() && QMessageBox::question(this, "Storyboard",
+                    "Replace the approved illustration?") != QMessageBox::Yes) return;
+            const auto path = illustrate(panel);
+            if (path.isEmpty()) return;
+            panel.image = path;
+            fill();
+            table->selectRow(row);
+        });
         auto* buttons = new QDialogButtonBox;
         auto* make = buttons->addButton("Save and create scenes from approved", QDialogButtonBox::AcceptRole);
         buttons->addButton("Save and close", QDialogButtonBox::RejectRole);
@@ -30,6 +47,10 @@ public:
         connect(ask, &QPushButton::clicked, this, [this, analyse] {
             read();
             if (board.script.trimmed().isEmpty()) return;
+            const bool drawn = std::any_of(board.panels.begin(), board.panels.end(),
+                [](const aas::Panel& p) { return !p.approved && !p.image.isEmpty(); });
+            if (drawn && QMessageBox::question(this, "Storyboard",
+                    "Unticked panels with illustrations will be replaced. Continue?") != QMessageBox::Yes) return;
             const auto suggested = analyse(board.script);
             if (suggested.empty()) return;
             board.merge(suggested);
@@ -59,6 +80,10 @@ private:
                                     QString::number(p.seconds), p.imagePrompt};
             for (int c = 0; c < cells.size(); ++c) table->setItem(r, c, new QTableWidgetItem(cells[c]));
             table->item(r, 0)->setCheckState(p.approved ? Qt::Checked : Qt::Unchecked);
+            if (!p.image.isEmpty()) {
+                table->item(r, 0)->setIcon(QIcon(QPixmap(p.image)));
+                table->setRowHeight(r, 60);
+            }
         }
     }
     aas::Storyboard& board;
