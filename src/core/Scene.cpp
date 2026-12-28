@@ -457,7 +457,10 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
             {"h", s.size.height()}, {"tracks", tracks}});
     }
-    return {{"audioStart", scene.audioStart}, {"volume", scene.volume}, {"audio", scene.audio.isEmpty() ? QString() : folder.relativeFilePath(scene.audio)},
+    QJsonArray audio;
+    for (const auto& t : scene.audio)
+        audio.append(QJsonObject{{"path", folder.relativeFilePath(t.path)}, {"start", t.start}, {"volume", t.volume}});
+    return {{"audioTracks", audio},
         {"name", scene.name}, {"width", scene.width}, {"height", scene.height},
         {"fps", scene.fps}, {"frames", scene.frames}, {"shapes", shapes}};
 }
@@ -465,8 +468,6 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
 Result<Scene> sceneFromJson(const QJsonObject& root) {
     Scene sc;
     sc.name = root["name"].toString();
-    sc.audioStart = std::clamp(root["audioStart"].toInt(), 0, 100000);
-    sc.volume = std::clamp(root["volume"].toDouble(1), 0.0, 1.0);
     sc.width = root["width"].toInt();
     sc.height = root["height"].toInt();
     sc.fps = root["fps"].toInt();
@@ -528,7 +529,7 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
-    const auto data = QJsonDocument(QJsonObject{{"version", 13}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 14}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -541,7 +542,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 13) return Out::fail("Not a supported project");
+    if (version < 1 || version > 14) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");
@@ -550,9 +551,16 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
         auto r = sceneFromJson(item.toObject());
         if (!r) return Out::fail(r.error());
         auto scene = r.value();
-        const auto audio = item.toObject()["audio"].toString();  // relative to the project
-        if (!audio.isEmpty())
-            scene.audio = QDir::cleanPath(QFileInfo(path).absoluteDir().absoluteFilePath(audio));
+        const auto object = item.toObject();
+        auto tracks = object["audioTracks"].toArray();
+        if (const auto single = object["audio"].toString(); !single.isEmpty())  // versions 12 and 13
+            tracks = {QJsonObject{{"path", single}, {"start", object["audioStart"]}, {"volume", object["volume"]}}};
+        if (tracks.size() > 8) return Out::fail("Too many audio tracks");
+        for (const auto& value : tracks) {
+            const auto t = value.toObject();
+            scene.audio.push_back({QDir::cleanPath(QFileInfo(path).absoluteDir().absoluteFilePath(t["path"].toString())),
+                std::clamp(t["start"].toInt(), 0, 100000), std::clamp(t["volume"].toDouble(1), 0.0, 1.0)});
+        }
         scenes.push_back(std::move(scene));
     }
     return Out::ok(std::move(scenes));

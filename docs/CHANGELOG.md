@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.21.0
+- Multiple audio tracks (right-click a waveform for options); format version 14.
 ## 0.20.0
 - Audio start offset and volume; project format version 13.
 ## 0.19.0

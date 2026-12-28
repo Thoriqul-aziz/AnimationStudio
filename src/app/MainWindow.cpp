@@ -41,8 +41,6 @@ private:
 }
 
 MainWindow::MainWindow() {
-    player = new QMediaPlayer(this);
-    player->setAudioOutput(new QAudioOutput(this));
     resize(1280, 800);
     canvas = new Canvas(*this);
     setCentralWidget(canvas);
@@ -260,29 +258,12 @@ MainWindow::MainWindow() {
         if (p.isEmpty()) return;
         const auto r = aas::readWav(p);
         if (!r) { QMessageBox::warning(this, "Import failed", r.error()); return; }
+        if (scene.audio.size() >= 8) { statusBar()->showMessage("Eight tracks at most", 5000); return; }
         const auto before = scene;
-        scene.audio = p;
+        scene.audio.push_back({p});
         commit(before, "Import audio");
         statusBar()->showMessage(QString("Audio lasts %1 frames.")
             .arg(qCeil(r.value().seconds * scene.fps)), 8000);
-    });
-    file->addAction("Audio start and volume…", this, [this] {
-        if (scene.audio.isEmpty()) return;
-        bool ok = false;
-        const int start = QInputDialog::getInt(this, "Audio", "Starts at frame", scene.audioStart, 0, 100000, 1, &ok);
-        if (!ok) return;
-        const int percent = QInputDialog::getInt(this, "Audio", "Volume (%)", qRound(scene.volume * 100), 0, 100, 5, &ok);
-        if (!ok) return;
-        const auto before = scene;
-        scene.audioStart = start;
-        scene.volume = percent / 100.0;
-        commit(before, "Audio settings");
-    });
-    file->addAction("Remove audio", this, [this] {
-        if (scene.audio.isEmpty()) return;
-        const auto before = scene;
-        scene.audio.clear();
-        commit(before, "Remove audio");
     });
     file->addAction("Export MP4…", this, [this] { exportVideo(); });
     file->addAction("Export PNG sequence…", this, [this] { exportFrames(); });
@@ -532,40 +513,68 @@ void MainWindow::changeScenes(std::vector<aas::Scene> next, int index, const QSt
 void MainWindow::startPlayback(int from) {
     startFrame = from;
     clock.start();
-    soundStarted = false;
-    player->pause();
+    for (auto& v : voices) {
+        v.player->stop();
+        v.started = false;
+    }
     startSound(qint64(from) * 1000 / scene.fps);
     timer.start(1000 / scene.fps);
 }
 
+void MainWindow::syncVoices() {
+    while (voices.size() < scene.audio.size()) {
+        auto* player = new QMediaPlayer(this);
+        player->setAudioOutput(new QAudioOutput(player));
+        voices.push_back({player});
+    }
+    while (voices.size() > scene.audio.size()) {
+        voices.back().player->stop();
+        voices.back().player->deleteLater();
+        voices.pop_back();
+    }
+    for (size_t i = 0; i < voices.size(); ++i) {
+        const auto url = QUrl::fromLocalFile(scene.audio[i].path);
+        if (voices[i].player->source() != url) voices[i].player->setSource(url);
+    }
+}
+
 void MainWindow::startSound(qint64 ms) {
-    const qint64 into = ms - qint64(scene.audioStart) * 1000 / scene.fps;
-    if (soundStarted || scene.audio.isEmpty() || into < 0) return;
-    soundStarted = true;
-    player->audioOutput()->setVolume(float(scene.volume));
-    player->setPosition(into);
-    player->play();
+    for (size_t i = 0; i < voices.size(); ++i) {
+        const qint64 into = ms - qint64(scene.audio[i].start) * 1000 / scene.fps;
+        if (voices[i].started || into < 0) continue;
+        voices[i].started = true;
+        voices[i].player->audioOutput()->setVolume(float(scene.audio[i].volume));
+        voices[i].player->setPosition(into);
+        voices[i].player->play();
+    }
 }
 
 void MainWindow::stop() {
     timer.stop();
-    player->pause();
+    for (auto& v : voices) v.player->pause();
 }
 
 void MainWindow::tick() {
     qint64 ms = qint64(startFrame) * 1000 / scene.fps + clock.elapsed();
     startSound(ms);
-    // Follow the audio if the two clocks drift apart.
-    const qint64 heard = player->position() + qint64(scene.audioStart) * 1000 / scene.fps;
-    if (player->playbackState() == QMediaPlayer::PlayingState && player->position() > 0
-        && std::abs(heard - ms) > 80) {
-        ms = heard;
-        startFrame = int(ms * scene.fps / 1000);
-        clock.restart();
+    // The first audible track leads the clock; the others are pulled to it.
+    bool led = false;
+    for (size_t i = 0; i < voices.size(); ++i) {
+        auto* player = voices[i].player;
+        if (player->playbackState() != QMediaPlayer::PlayingState || player->position() <= 0) continue;
+        const qint64 offset = qint64(scene.audio[i].start) * 1000 / scene.fps;
+        if (std::abs(player->position() + offset - ms) > 80) {
+            if (led) player->setPosition(ms - offset);
+            else {
+                ms = player->position() + offset;
+                startFrame = int(ms * scene.fps / 1000);
+                clock.restart();
+            }
+        }
+        led = true;
     }
     const int next = int(ms * scene.fps / 1000);  // clock based, so slow frames are skipped
     if (next >= scene.frames) {  // loop, restarting the sound with the picture
-        player->stop();
         startPlayback(0);
         frame = 0;
     } else
@@ -574,8 +583,7 @@ void MainWindow::tick() {
 }
 
 void MainWindow::refresh() {
-    const QUrl sound = scene.audio.isEmpty() ? QUrl() : QUrl::fromLocalFile(scene.audio);
-    if (player->source() != sound) player->setSource(sound);
+    syncVoices();
     {
         const QSignalBlocker block(sceneList);
         sceneList->clear();

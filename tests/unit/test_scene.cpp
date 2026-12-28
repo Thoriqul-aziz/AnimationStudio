@@ -507,19 +507,19 @@ private slots:
         QCOMPARE(r.value().peaks[10], 0.f);
         QCOMPARE(r.value().peaks[150], 0.5f);
         Scene sc;
-        sc.audio = f.fileName();
+        sc.audio = {{f.fileName()}};
         const auto project = dir.filePath("a.animproj");
         QVERIFY(save(sc, project));
         QFile saved(project);
         QVERIFY(saved.open(QIODevice::ReadOnly));
         QVERIFY(saved.readAll().contains("\"v.wav\""));  // stored relative
-        QCOMPARE(load(project).value().audio, sc.audio);
+        QCOMPARE(load(project).value().audio[0].path, f.fileName());
         QVERIFY(!readWav(project));
     }
     void playbackWithAudioLoops() {
         MainWindow w;
         w.scene.frames = 4;
-        w.scene.audio = "missing.wav";  // a bad file must not freeze the animation
+        w.scene.audio = {{"missing.wav"}};  // a bad file must not freeze the animation
         w.refresh();
         for (auto* button : w.findChildren<QPushButton*>())
             if (button->text() == "Play / Stop") button->click();
@@ -540,7 +540,7 @@ private slots:
         sc.width = 65;  // odd sizes must still encode
         sc.height = 48;
         sc.frames = 24;
-        sc.audio = wav;
+        sc.audio = {{wav}};
         const auto r = exportMp4(sc, ffmpeg, out);
         QVERIFY2(r, qPrintable(r ? QString() : r.error()));
         QProcess probe;
@@ -554,24 +554,24 @@ private slots:
         const qint64 size = QFileInfo(out).size();
         QVERIFY(!exportMp4(sc, ffmpeg, out, [](int) { return false; }));
         QCOMPARE(QFileInfo(out).size(), size);  // cancel keeps the old video
-        sc.audio = dir.filePath("gone.wav");
+        sc.audio = {{dir.filePath("gone.wav")}};
         QVERIFY(!exportMp4(sc, ffmpeg, out));
     }
     void audioStartAndVolume() {
         MainWindow window;
-        window.scene.audio = "x.wav";
+        window.scene.audio = {{"x.wav"}};
         WaveView view(window);
-        view.resize(TrackView::kLabel + 16 + 470, 40);  // 10 px per frame
+        view.resize(TrackView::kLabel + 16 + 470, 32);  // 10 px per frame
         const auto send = [&](QEvent::Type type, double x) {
-            QMouseEvent e(type, {x, 20}, {x, 20}, Qt::LeftButton, Qt::LeftButton, {});
+            QMouseEvent e(type, {x, 16}, {x, 16}, Qt::LeftButton, Qt::LeftButton, {});
             QCoreApplication::sendEvent(&view, &e);
         };
         send(QEvent::MouseButtonPress, 200);
         send(QEvent::MouseMove, 320);
         send(QEvent::MouseButtonRelease, 320);
-        QCOMPARE(window.scene.audioStart, 12);
+        QCOMPARE(window.scene.audio[0].start, 12);
         window.history.undo();
-        QCOMPARE(window.scene.audioStart, 0);
+        QCOMPARE(window.scene.audio[0].start, 0);
         window.history.setClean();
 
         const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
@@ -582,9 +582,9 @@ private slots:
         Scene sc;
         sc.width = sc.height = 32;
         sc.frames = 24;
-        sc.audio = wav;
-        sc.audioStart = 12;
-        sc.volume = 0.5;
+        sc.audio = {{wav}};
+        sc.audio[0].start = 12;
+        sc.audio[0].volume = 0.5;
         QVERIFY(exportMp4(sc, ffmpeg, mp4));
         QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-i", mp4, back}), 0);
         const auto r = readWav(back);
@@ -593,8 +593,34 @@ private slots:
         QVERIFY(r.value().peaks[150] > 0.04f && r.value().peaks[150] < 0.09f);  // half of 1/8
         QVERIFY(save(sc, dir.filePath("v.animproj")));
         const auto loaded = load(dir.filePath("v.animproj"));
-        QCOMPARE(loaded.value().audioStart, 12);
-        QCOMPARE(loaded.value().volume, 0.5);
+        QCOMPARE(loaded.value().audio[0].start, 12);
+        QCOMPARE(loaded.value().audio[0].volume, 0.5);
+    }
+    void twoTracksMixAndOldFilesOpen() {
+        QTemporaryDir dir;
+        QFile old(dir.filePath("old.animproj"));
+        QVERIFY(old.open(QIODevice::WriteOnly));
+        old.write("{\"version\":13,\"scenes\":[{\"width\":8,\"height\":8,\"fps\":24,\"frames\":2,"
+                  "\"audio\":\"a.wav\",\"audioStart\":3,\"volume\":0.5,\"shapes\":[]}]}");
+        old.close();
+        const auto r = load(old.fileName());
+        QVERIFY(r);
+        QCOMPARE(r.value().audio.size(), size_t(1));
+        QCOMPARE(r.value().audio[0].start, 3);
+        const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+        if (ffmpeg.isEmpty()) QSKIP("FFmpeg not installed");
+        const auto wav = dir.filePath("t.wav"), mp4 = dir.filePath("o.mp4"), back = dir.filePath("b.wav");
+        QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=0.4", wav}), 0);
+        Scene sc;
+        sc.width = sc.height = 32;
+        sc.frames = 24;
+        sc.audio = {{wav, 0, 1.0}, {wav, 12, 0.5}};
+        QVERIFY(exportMp4(sc, ffmpeg, mp4));
+        QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-i", mp4, back}), 0);
+        const auto peaks = readWav(back).value().peaks;
+        QVERIFY(peaks[40] > 0.09f);                        // first track, full volume
+        QVERIFY(peaks[95] < 0.01f);                        // gap between them
+        QVERIFY(peaks[130] > 0.04f && peaks[130] < 0.09f);  // second, delayed and quieter
     }
     void rejectsBadFile() {
         QTemporaryFile f;

@@ -59,13 +59,17 @@ struct Shape {
     QTransform transform(int frame) const;
 };
 
+struct AudioTrack {
+    QString path;       // absolute path of a WAV
+    int start = 0;      // frame where the sound begins
+    double volume = 1;  // 0..1
+};
+
 struct Scene {
     int width = 1280, height = 720, fps = 24, frames = 48;
     std::vector<Shape> shapes;  // bottom to top
     QString name;
-    QString audio;  // absolute path of a WAV
-    int audioStart = 0;  // frame where the sound begins
-    double volume = 1;   // 0..1
+    std::vector<AudioTrack> audio;
     int parentIndex(int i) const;
     int depth(int i) const;
     bool isMask(int i) const;

@@ -8,8 +8,8 @@ namespace aas {
 Result<bool> exportMp4(const Scene& scene, const QString& ffmpeg, const QString& output,
                        const std::function<bool(int)>& keepGoing) {
     using Out = Result<bool>;
-    if (!scene.audio.isEmpty() && !QFile::exists(scene.audio))
-        return Out::fail("Audio file is missing: " + scene.audio);
+    for (const auto& t : scene.audio)
+        if (!QFile::exists(t.path)) return Out::fail("Audio file is missing: " + t.path);
     QTemporaryDir frames;
     if (!frames.isValid()) return Out::fail(frames.errorString());
     bool cancelled = false;
@@ -24,9 +24,18 @@ Result<bool> exportMp4(const Scene& scene, const QString& ffmpeg, const QString&
     const QString part = QFileInfo(output).absoluteFilePath() + ".part.mp4";
     QStringList args{"-y", "-nostdin", "-loglevel", "error",
                      "-framerate", QString::number(scene.fps), "-i", "frame_%05d.png"};
-    if (!scene.audio.isEmpty()) args << "-i" << scene.audio << "-c:a" << "aac"
-             << "-af" << QString("volume=%1,adelay=%2:all=1").arg(scene.volume)
-                             .arg(qint64(scene.audioStart) * 1000 / scene.fps);
+    if (!scene.audio.empty()) {
+        QString graph, labels;
+        for (int i = 0; i < int(scene.audio.size()); ++i) {
+            const auto& t = scene.audio[i];
+            args << "-i" << t.path;
+            graph += QString("[%1:a]volume=%2,adelay=%3:all=1[a%4];").arg(i + 1).arg(t.volume)
+                         .arg(qint64(t.start) * 1000 / scene.fps).arg(i);
+            labels += QString("[a%1]").arg(i);
+        }
+        graph += labels + QString("amix=inputs=%1:duration=longest:normalize=0[mix]").arg(scene.audio.size());
+        args << "-filter_complex" << graph << "-map" << "0:v" << "-map" << "[mix]" << "-c:a" << "aac";
+    }
 #ifdef Q_OS_WIN
     const QString encoder = "h264_mf";  // Windows encoder, present in LGPL builds
 #else

@@ -67,9 +67,10 @@ private:
     int startFrame = 0;
     std::vector<aas::Shape> clipboard;
     QString filePath;
-    QMediaPlayer* player;
+    struct Voice { QMediaPlayer* player; bool started = false; };
+    std::vector<Voice> voices;  // one per audio track
     void startPlayback(int from);
     void tick();
     void startSound(qint64 ms);
-    bool soundStarted = false;
+    void syncVoices();
 };
