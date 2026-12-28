@@ -2,7 +2,10 @@
 #include "app/TrackView.h"
 #include "core/Wav.h"
 #include <QHash>
-#include <QInputDialog>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
 #include <QMenu>
 
 // One lane per audio track, lined up with the frames. Drag to move; right-click for options.
@@ -35,15 +38,18 @@ protected:
                        p.fontMetrics().elidedText(t.path.section('/', -1), Qt::ElideRight, TrackView::kLabel - 8));
             if (wave.peaks.empty()) p.drawText(left, mid + 4, "Cannot read this file");
             p.setPen(QColor(100, 190, 140));
-            const double offset = double(t.start) / win.scene.fps * aas::Waveform::kPeaksPerSecond;
+            constexpr double rate = aas::Waveform::kPeaksPerSecond;
+            const double offset = double(t.start) / win.scene.fps * rate;
+            const double total = t.length(wave.seconds);
             for (int x = 0; x <= span; ++x) {
-                const double first = x * perPixel - offset;
-                if (first < 0) continue;
+                const double at = (x * perPixel - offset) / rate;  // seconds into the clip
+                if (at < 0 || at >= total) continue;
+                const double first = (at + t.trimIn) * rate;
                 float peak = 0;
                 for (auto i = size_t(first); i < size_t(first + perPixel) + 1 && i < wave.peaks.size(); ++i)
                     peak = std::max(peak, wave.peaks[i]);
-                const int h = int(peak * t.volume * (kLane / 2 - 2));
-                if (i64(first) < i64(wave.peaks.size())) p.drawLine(left + x, mid - h, left + x, mid + h);
+                const int h = int(peak * t.gain(at, total) * (kLane / 2 - 2));
+                p.drawLine(left + x, mid - h, left + x, mid + h);
             }
         }
         p.setPen(QColor(230, 90, 90));
@@ -74,7 +80,7 @@ protected:
         const int n = e->pos().y() / kLane;
         if (n >= int(win.scene.audio.size())) return;
         QMenu menu(this);
-        auto* settings = menu.addAction("Start and volume…");
+        auto* settings = menu.addAction("Settings…");
         auto* remove = menu.addAction("Remove track");
         const auto* chosen = menu.exec(e->globalPos());
         if (!chosen) return;
@@ -83,12 +89,34 @@ protected:
         if (chosen == remove) win.scene.audio.erase(win.scene.audio.begin() + n);
         else if (chosen == settings) {
             auto t = old.audio[n];
-            bool ok = false;
-            t.start = QInputDialog::getInt(this, "Audio", "Starts at frame", t.start, 0, 100000, 1, &ok);
-            if (!ok) return;
-            const int percent = QInputDialog::getInt(this, "Audio", "Volume (%)", qRound(t.volume * 100), 0, 100, 5, &ok);
-            if (!ok) return;
-            t.volume = percent / 100.0;
+            QDialog dialog(this);
+            dialog.setWindowTitle("Audio track");
+            auto* form = new QFormLayout(&dialog);
+            const auto field = [&](const char* label, double value, double max) {
+                auto* box = new QDoubleSpinBox;
+                box->setRange(0, max);
+                box->setValue(value);
+                form->addRow(label, box);
+                return box;
+            };
+            auto* start = field("Starts at frame", t.start, 100000);
+            start->setDecimals(0);
+            auto* volume = field("Volume (%)", t.volume * 100, 100);
+            auto* in = field("Trim: play from (s)", t.trimIn, 100000);
+            auto* out = field("Trim: play until (s, 0 = end)", t.trimOut, 100000);
+            auto* fadeIn = field("Fade in (s)", t.fadeIn, 600);
+            auto* fadeOut = field("Fade out (s)", t.fadeOut, 600);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+            form->addRow(buttons);
+            connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            if (!dialog.exec()) return;
+            t.start = int(start->value());
+            t.volume = volume->value() / 100;
+            t.trimIn = in->value();
+            t.trimOut = out->value();
+            t.fadeIn = fadeIn->value();
+            t.fadeOut = fadeOut->value();
             win.scene.audio[n] = t;
         }
         win.commit(old, chosen == remove ? "Remove audio" : "Audio settings");

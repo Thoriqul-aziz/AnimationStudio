@@ -622,6 +622,37 @@ private slots:
         QVERIFY(peaks[95] < 0.01f);                        // gap between them
         QVERIFY(peaks[130] > 0.04f && peaks[130] < 0.09f);  // second, delayed and quieter
     }
+    void trimAndFades() {
+        AudioTrack a;
+        a.trimIn = 0.25;
+        a.trimOut = 0.75;
+        a.fadeIn = a.fadeOut = 0.2;
+        QCOMPARE(a.length(1.0), 0.5);
+        QCOMPARE(a.gain(0.1, 0.5), 0.5);
+        QCOMPARE(a.gain(0.25, 0.5), 1.0);
+        QCOMPARE(a.gain(0.5, 0.5), 0.0);
+        const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+        if (ffmpeg.isEmpty()) QSKIP("FFmpeg not installed");
+        QTemporaryDir dir;
+        const auto wav = dir.filePath("t.wav"), mp4 = dir.filePath("o.mp4"), back = dir.filePath("b.wav");
+        QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=1", wav}), 0);
+        Scene sc;
+        sc.width = sc.height = 32;
+        sc.frames = 24;
+        a.path = wav;
+        sc.audio = {a};
+        QVERIFY(exportMp4(sc, ffmpeg, mp4));
+        QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-i", mp4, back}), 0);
+        const auto peaks = readWav(back).value().peaks;
+        QVERIFY(peaks[4] < 0.04f);    // fading in
+        QVERIFY(peaks[50] > 0.09f);   // full level
+        QVERIFY(peaks[97] < 0.04f);   // fading out
+        QVERIFY(peaks[140] < 0.01f);  // trimmed away
+        QVERIFY(save(sc, dir.filePath("a.animproj")));
+        const auto r = load(dir.filePath("a.animproj"));
+        QCOMPARE(r.value().audio[0].trimOut, 0.75);
+        QCOMPARE(r.value().audio[0].fadeIn, 0.2);
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

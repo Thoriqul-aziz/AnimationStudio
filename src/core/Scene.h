@@ -63,6 +63,17 @@ struct AudioTrack {
     QString path;       // absolute path of a WAV
     int start = 0;      // frame where the sound begins
     double volume = 1;  // 0..1
+    double trimIn = 0, trimOut = 0;  // seconds into the file; trimOut 0 = the end
+    double fadeIn = 0, fadeOut = 0;  // seconds
+    double length(double fileSeconds) const {  // audible seconds after trimming
+        return std::max(0.0, (trimOut > 0 ? std::min(trimOut, fileSeconds) : fileSeconds) - trimIn);
+    }
+    double gain(double at, double total) const {  // volume `at` seconds into the clip
+        if (at < 0 || at >= total) return 0;
+        const double in = fadeIn > 0 ? std::min(at / fadeIn, 1.0) : 1;
+        const double out = fadeOut > 0 ? std::min((total - at) / fadeOut, 1.0) : 1;
+        return volume * in * out;
+    }
 };
 
 struct Scene {

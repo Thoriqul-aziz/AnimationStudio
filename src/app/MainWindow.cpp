@@ -540,12 +540,21 @@ void MainWindow::syncVoices() {
 
 void MainWindow::startSound(qint64 ms) {
     for (size_t i = 0; i < voices.size(); ++i) {
-        const qint64 into = ms - qint64(scene.audio[i].start) * 1000 / scene.fps;
-        if (voices[i].started || into < 0) continue;
-        voices[i].started = true;
-        voices[i].player->audioOutput()->setVolume(float(scene.audio[i].volume));
-        voices[i].player->setPosition(into);
-        voices[i].player->play();
+        const auto& track = scene.audio[i];
+        auto* player = voices[i].player;
+        const qint64 into = ms - qint64(track.start) * 1000 / scene.fps;
+        if (into < 0) continue;
+        const double seconds = into / 1000.0;
+        const double total = player->duration() > 0 ? track.length(player->duration() / 1000.0) : 1e9;
+        player->audioOutput()->setVolume(float(track.gain(seconds, total)));
+        if (seconds >= total) {
+            player->pause();
+            voices[i].started = true;
+        } else if (!voices[i].started) {
+            voices[i].started = true;
+            player->setPosition(into + qint64(track.trimIn * 1000));
+            player->play();
+        }
     }
 }
 
@@ -562,7 +571,9 @@ void MainWindow::tick() {
     for (size_t i = 0; i < voices.size(); ++i) {
         auto* player = voices[i].player;
         if (player->playbackState() != QMediaPlayer::PlayingState || player->position() <= 0) continue;
-        const qint64 offset = qint64(scene.audio[i].start) * 1000 / scene.fps;
+        // Timeline milliseconds = player position + offset.
+        const qint64 offset = qint64(scene.audio[i].start) * 1000 / scene.fps
+            - qint64(scene.audio[i].trimIn * 1000);
         if (std::abs(player->position() + offset - ms) > 80) {
             if (led) player->setPosition(ms - offset);
             else {

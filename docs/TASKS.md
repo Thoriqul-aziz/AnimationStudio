@@ -14,7 +14,8 @@
 - [x] P3.2: audio playback with the animation (listen test pending)
 - [x] P3.4: audio start offset and volume
 - [x] P3.5: up to eight audio tracks
-- [ ] P3.6: trim, fades, render queue
+- [x] P3.6: trim and fades
+- [ ] P3.7: render queue
 - [x] P3.3: MP4 export with audio (current scene; queue later)
 - [x] P2.9: path skinning with automatic weights (weight painting later)
 - [x] P2.8: blur and drop shadow (per shape, not groups)

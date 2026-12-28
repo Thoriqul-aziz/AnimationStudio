@@ -1,4 +1,5 @@
 #include "core/Video.h"
+#include "core/Wav.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
@@ -24,16 +25,27 @@ Result<bool> exportMp4(const Scene& scene, const QString& ffmpeg, const QString&
     const QString part = QFileInfo(output).absoluteFilePath() + ".part.mp4";
     QStringList args{"-y", "-nostdin", "-loglevel", "error",
                      "-framerate", QString::number(scene.fps), "-i", "frame_%05d.png"};
-    if (!scene.audio.empty()) {
-        QString graph, labels;
-        for (int i = 0; i < int(scene.audio.size()); ++i) {
-            const auto& t = scene.audio[i];
-            args << "-i" << t.path;
-            graph += QString("[%1:a]volume=%2,adelay=%3:all=1[a%4];").arg(i + 1).arg(t.volume)
-                         .arg(qint64(t.start) * 1000 / scene.fps).arg(i);
-            labels += QString("[a%1]").arg(i);
-        }
-        graph += labels + QString("amix=inputs=%1:duration=longest:normalize=0[mix]").arg(scene.audio.size());
+    QString graph, labels;
+    int used = 0;
+    for (const auto& t : scene.audio) {
+        const auto wave = readWav(t.path);
+        if (!wave) return Out::fail(t.path + ": " + wave.error());
+        const double length = t.length(wave.value().seconds);
+        if (length <= 0) continue;  // trimmed away completely
+        args << "-i" << t.path;
+        QString chain = QString("atrim=start=%1:duration=%2,asetpts=PTS-STARTPTS")
+            .arg(t.trimIn, 0, 'f', 4).arg(length, 0, 'f', 4);
+        if (t.fadeIn > 0) chain += QString(",afade=t=in:d=%1").arg(t.fadeIn, 0, 'f', 4);
+        if (t.fadeOut > 0)
+            chain += QString(",afade=t=out:st=%1:d=%2")
+                .arg(std::max(0.0, length - t.fadeOut), 0, 'f', 4).arg(std::min(t.fadeOut, length), 0, 'f', 4);
+        ++used;
+        graph += QString("[%1:a]%2,volume=%3,adelay=%4:all=1[a%1];")
+            .arg(used).arg(chain).arg(t.volume).arg(qint64(t.start) * 1000 / scene.fps);
+        labels += QString("[a%1]").arg(used);
+    }
+    if (used) {
+        graph += labels + QString("amix=inputs=%1:duration=longest:normalize=0[mix]").arg(used);
         args << "-filter_complex" << graph << "-map" << "0:v" << "-map" << "[mix]" << "-c:a" << "aac";
     }
 #ifdef Q_OS_WIN
