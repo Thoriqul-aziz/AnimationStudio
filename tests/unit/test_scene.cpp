@@ -518,13 +518,13 @@ private slots:
     }
     void playbackWithAudioLoops() {
         MainWindow w;
-        w.scene.frames = 4;
+        w.scene.frames = 24;
         w.scene.audio = {{"missing.wav"}};  // a bad file must not freeze the animation
         w.refresh();
         for (auto* button : w.findChildren<QPushButton*>())
             if (button->text() == "Play / Stop") button->click();
-        QTRY_VERIFY(w.frame == 3);
-        QTRY_VERIFY(w.frame < 3);
+        QTRY_VERIFY(w.frame > 16);
+        QTRY_VERIFY(w.frame < 8);  // wide windows: polling can miss single frames
         QVERIFY(w.playing());
         w.stop();
         QVERIFY(!w.playing());
