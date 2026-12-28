@@ -21,7 +21,7 @@
 - [x] P4.4: single-speaker Google voice generation
 - [x] P4.5: storyboard assistant (panel illustrations done; sketches later)
 - [x] P5.1: loudness lip-sync to editable keys
-- [ ] P5.2: sound-to-viseme matching
+- [x] P5.2: speech-sound lip-sync through Rhubarb (dialogue text input later)
 - [ ] P4.6: Windows check with a real key, AI queue
 - [x] P3.7: batch render of all scenes (pause, history, job selection later)
 - [x] P3.3: MP4 export with audio (current scene; queue later)

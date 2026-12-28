@@ -1,4 +1,11 @@
 #include "core/LipSync.h"
+#include <QFile>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QTemporaryDir>
 #include <cmath>
 
 namespace aas {
@@ -28,6 +35,65 @@ std::vector<int> mouthLevels(const Waveform& wave, const AudioTrack& track, int 
     for (size_t f = 1; f + 1 < out.size(); ++f)
         if (out[f] != out[f - 1] && out[f] != out[f + 1]) out[f] = out[f - 1];
     return out;
+}
+
+Result<std::vector<Cue>> runRhubarb(const QString& program, const QString& wav, bool english,
+                                    const std::function<bool()>& keepGoing) {
+    using Out = Result<std::vector<Cue>>;
+    QTemporaryDir dir;
+    const auto json = dir.filePath("cues.json");
+    QProcess process;
+    process.setStandardOutputFile(QProcess::nullDevice());
+    process.setStandardErrorFile(dir.filePath("errors.txt"));  // progress output can be long
+    process.start(program, {"-r", english ? "pocketSphinx" : "phonetic", "-f", "json", "-o", json, wav});
+    if (!process.waitForStarted()) return Out::fail("Cannot start Rhubarb: " + process.errorString());
+    while (!process.waitForFinished(100)) {
+        if (process.state() == QProcess::NotRunning) break;
+        if (keepGoing && !keepGoing()) {
+            process.kill();
+            process.waitForFinished();
+            return Out::fail("Cancelled");
+        }
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        QFile errors(dir.filePath("errors.txt"));
+        const bool opened = errors.open(QIODevice::ReadOnly);
+        return Out::fail("Rhubarb failed: " + (opened ? QString::fromUtf8(errors.readAll()).right(600) : QString()));
+    }
+    QFile file(json);
+    if (!file.open(QIODevice::ReadOnly)) return Out::fail("Rhubarb wrote no result");
+    std::vector<Cue> cues;
+    for (const auto& value : QJsonDocument::fromJson(file.readAll())["mouthCues"].toArray()) {
+        const auto o = value.toObject();
+        const auto shape = o["value"].toString();
+        if (shape.size() == 1) cues.push_back({o["start"].toDouble(), o["end"].toDouble(), shape[0]});
+    }
+    if (cues.empty()) return Out::fail("Rhubarb found no mouth shapes");
+    return Out::ok(std::move(cues));
+}
+
+Result<std::vector<int>> cueLevels(const Scene& scene, int group, const std::vector<Cue>& cues,
+                                   const AudioTrack& track) {
+    using Out = Result<std::vector<int>>;
+    const auto shapes = mouthShapes(scene, group);
+    QHash<QChar, int> named;
+    for (int n = 0; n < int(shapes.size()); ++n) {
+        const auto name = scene.shapes[shapes[n]].name.trimmed();
+        if (!name.isEmpty() && (name.size() == 1 || !name[1].isLetter())) named[name[0].toUpper()] = n;
+    }
+    for (const char required : {'A', 'B', 'C', 'D'})
+        if (!named.contains(required)) return Out::fail("Name mouth shapes A, B, C and D (E, F, G, H, X optional)");
+    const QHash<QChar, QChar> substitute{{'X', 'A'}, {'E', 'C'}, {'F', 'B'}, {'G', 'A'}, {'H', 'C'}};
+    const auto pick = [&](QChar c) { return named.value(c, named.value(substitute.value(c, 'A'))); };
+    std::vector<int> out(scene.frames, pick('X'));
+    for (int f = track.start; f < scene.frames; ++f) {
+        // Sample the middle of the frame, in file time.
+        const double at = track.trimIn + (f - track.start + 0.5) / scene.fps;
+        if (track.trimOut > 0 && at >= track.trimOut) break;
+        for (const auto& cue : cues)
+            if (at >= cue.start && at < cue.end) { out[f] = pick(cue.shape); break; }
+    }
+    return Out::ok(std::move(out));
 }
 
 std::vector<int> mouthShapes(const Scene& scene, int group) {

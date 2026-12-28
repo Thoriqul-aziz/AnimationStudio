@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.31.0
+- Speech-sound lip-sync with external Rhubarb.
 ## 0.30.0
 - Offline loudness-based lip-sync.
 ## 0.29.0

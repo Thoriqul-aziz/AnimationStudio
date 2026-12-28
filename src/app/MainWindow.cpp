@@ -714,14 +714,15 @@ void MainWindow::exportFrames() {
     if (!r) QMessageBox::warning(this, "Export failed", r.error());
 }
 
-QString MainWindow::findFfmpeg() {
+QString MainWindow::findFfmpeg() { return findTool("ffmpeg"); }
+
+QString MainWindow::findTool(const QString& name) {
     QSettings settings;
-    QString ffmpeg = settings.value("ffmpeg").toString();
-    if (!QFileInfo(ffmpeg).isExecutable()) ffmpeg = QStandardPaths::findExecutable("ffmpeg");
-    if (ffmpeg.isEmpty())
-        ffmpeg = QFileDialog::getOpenFileName(this, "Locate the FFmpeg program (ffmpeg.exe)");
-    if (QFileInfo(ffmpeg).isExecutable()) settings.setValue("ffmpeg", ffmpeg);
-    return ffmpeg;
+    QString path = settings.value(name).toString();
+    if (!QFileInfo(path).isExecutable()) path = QStandardPaths::findExecutable(name);
+    if (path.isEmpty()) path = QFileDialog::getOpenFileName(this, "Locate the " + name + " program");
+    if (QFileInfo(path).isExecutable()) settings.setValue(name, path);
+    return path;
 }
 
 void MainWindow::renderAll() {
@@ -869,16 +870,44 @@ void MainWindow::lipSync() {
     const auto chosen = names.size() == 1 ? names[0]
         : QInputDialog::getItem(this, "Lip-sync", "Dialogue track", names, 0, false, &ok);
     if (!ok) return;
-    const auto& track = scene.audio[names.indexOf(chosen)];
-    const auto wave = aas::readWav(track.path);
-    if (!wave) { QMessageBox::warning(this, "Lip-sync", wave.error()); return; }
+    const auto track = scene.audio[names.indexOf(chosen)];
+    const QStringList methods{"Loudness (mouths ordered closed to widest)",
+                              "Speech sounds with Rhubarb (mouths named A, B, C, D…)"};
+    const auto method = QInputDialog::getItem(this, "Lip-sync", "Method", methods, 0, false, &ok);
+    if (!ok) return;
+    std::vector<int> levels;
+    if (method == methods[1]) {
+        const auto program = findTool("rhubarb");
+        if (program.isEmpty()) return;
+        const auto language = QInputDialog::getItem(this, "Lip-sync", "Dialogue language",
+            {"English", "Another language"}, 0, false, &ok);
+        if (!ok) return;
+        QProgressDialog progress("Analysing speech…", "Cancel", 0, 0, this);
+        progress.setWindowModality(Qt::WindowModal);
+        progress.show();
+        const auto cues = aas::runRhubarb(program, track.path, language == "English", [&] {
+            QApplication::processEvents();
+            return !progress.wasCanceled();
+        });
+        const bool cancelled = progress.wasCanceled();
+        progress.close();
+        if (cancelled) return;
+        if (!cues) { QMessageBox::warning(this, "Lip-sync", cues.error()); return; }
+        const auto result = aas::cueLevels(scene, selected, cues.value(), track);
+        if (!result) { QMessageBox::warning(this, "Lip-sync", result.error()); return; }
+        levels = result.value();
+    }
+    if (levels.empty()) {
+        const auto wave = aas::readWav(track.path);
+        if (!wave) { QMessageBox::warning(this, "Lip-sync", wave.error()); return; }
+        levels = aas::mouthLevels(wave.value(), track, scene.fps, scene.frames, int(shapes.size()));
+    }
     const bool animated = std::any_of(shapes.begin(), shapes.end(),
         [&](int i) { return !scene.shapes[i].tracks[aas::Opacity].empty(); });
     if (animated && QMessageBox::question(this, "Lip-sync",
             "Replace the existing opacity animation of these mouth shapes?") != QMessageBox::Yes) return;
     const auto before = scene;
-    aas::applyLipSync(scene, selected, aas::mouthLevels(wave.value(), track, scene.fps, scene.frames,
-                                                        int(shapes.size())));
+    aas::applyLipSync(scene, selected, levels);
     commit(before, "Lip-sync");
 }
 

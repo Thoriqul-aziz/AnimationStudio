@@ -883,6 +883,40 @@ private slots:
                 QCOMPARE(sc.shapes[n].at(Opacity, f), levels[f] == n ? 1.0 : 0.0);  // one at a time
         QVERIFY(!applyLipSync(sc, 0, levels));  // not a group
     }
+    void rhubarbLipSync() {
+        Scene sc;
+        sc.frames = 24;
+        for (const char* name : {"A", "B", "C", "D wide"}) {
+            Shape s;
+            s.name = name;
+            sc.shapes.push_back(s);
+        }
+        const int group = sc.group({0, 1, 2, 3}, 0);
+        AudioTrack track;
+        track.start = 6;
+        std::vector<Cue> cues{{0, 0.25, 'D'}, {0.25, 0.5, 'E'}, {0.5, 1, 'X'}};
+#ifndef Q_OS_WIN
+        QTemporaryDir dir;  // a stand-in program that writes what Rhubarb writes
+        QFile script(dir.filePath("rhubarb"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\n[ \"$2\" = phonetic ] || exit 2\n"
+                     "echo '{\"mouthCues\":[{\"start\":0,\"end\":0.25,\"value\":\"D\"}]}' > \"$6\"\n");
+        script.close();
+        script.setPermissions(script.permissions() | QFile::ExeOwner);
+        const auto ran = runRhubarb(script.fileName(), "x.wav", false);
+        QVERIFY2(ran, qPrintable(ran ? QString() : ran.error()));
+        QCOMPARE(ran.value()[0].shape, QChar('D'));
+        QVERIFY(!runRhubarb(script.fileName(), "x.wav", true));
+#endif
+        const auto levels = cueLevels(sc, group, cues, track);
+        QVERIFY(levels);
+        QCOMPARE(levels.value()[0], 0);   // before the audio: X falls back to A
+        QCOMPARE(levels.value()[7], 3);   // D
+        QCOMPARE(levels.value()[13], 2);  // E falls back to C
+        QCOMPARE(levels.value()[20], 0);
+        sc.shapes[3].name = "Dot";
+        QVERIFY(!cueLevels(sc, group, cues, track));
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

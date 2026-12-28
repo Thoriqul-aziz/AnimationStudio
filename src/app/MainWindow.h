@@ -66,6 +66,7 @@ private:
     QStringList lastReferences;  // kept for retry
     QNetworkAccessManager* network = nullptr;
     QString findFfmpeg();
+    QString findTool(const QString& name);  // remembered, on PATH, or chosen by the user
     Canvas* canvas;
     QListWidget* layers;
     QSlider* slider;
