@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.24.0
+- Image layers, Google image generation; project format version 16.
 ## 0.23.0
 - Render all scenes to MP4.
 ## 0.22.0

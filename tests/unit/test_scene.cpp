@@ -1,5 +1,8 @@
 #include "app/Canvas.h"
+#include "ai/GoogleImage.h"
 #include "core/Svg.h"
+#include <QTcpServer>
+#include <QTcpSocket>
 #include "core/Wav.h"
 #include "core/Video.h"
 #include "app/CurveEditor.h"
@@ -671,6 +674,71 @@ private slots:
         auto again = queueScenes({good, good}, dir.filePath(""));
         QCOMPARE(renderQueue(again, ffmpeg, [](int, int) { return false; }), 0);
         QCOMPARE(again[1].status, QString("Not rendered"));
+    }
+    void googleImageAgainstFakeServer() {
+        QImage red(4, 4, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        QByteArray png;
+        QBuffer buffer(&png);
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        red.save(&buffer, "PNG");
+        QByteArray status = "200 OK", body = "{\"candidates\":[{\"content\":{\"parts\":[{\"inlineData\":"
+            "{\"data\":\"" + png.toBase64() + "\"}}]}}]}";
+        QByteArray seen;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            auto* socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                seen += socket->readAll();
+                if (!seen.endsWith("}}") || status.isEmpty()) return;  // empty status: stay silent
+                socket->write("HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: "
+                              + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        ai::ImageRequest request;
+        request.prompt = "a fox";
+        request.apiKey = "test-key";
+        request.base = QUrl(QString("http://127.0.0.1:%1/v1beta/").arg(server.serverPort()));
+        QNetworkAccessManager network;
+        const auto run = [&] {
+            seen.clear();
+            auto* reply = ai::requestImage(network, request);
+            if (status.isEmpty()) QTimer::singleShot(200, reply, &QNetworkReply::abort);
+            QSignalSpy done(reply, &QNetworkReply::finished);
+            done.wait(5000);
+            const auto result = ai::readImage(*reply);
+            delete reply;
+            return result;
+        };
+        const auto good = run();
+        QVERIFY(good);
+        QCOMPARE(good.value().pixelColor(1, 1), QColor(Qt::red));
+        QVERIFY(seen.startsWith("POST /v1beta/models/gemini-3.1-flash-image:generateContent "));
+        QVERIFY(seen.contains("x-goog-api-key: test-key"));
+        status = "429 Too Many Requests";
+        body = "{\"error\":{\"message\":\"Quota used up\"}}";
+        QVERIFY(run().error().contains("Quota used up"));
+        status.clear();
+        QVERIFY(run().error().contains("Cancelled"));
+        request.base = QUrl("http://example.com/");
+        QVERIFY(!ai::requestImage(network, request));  // no key over plain HTTP
+    }
+    void imageLayerSavesRelative() {
+        QTemporaryDir dir;
+        QImage red(20, 20, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        QVERIFY(red.save(dir.filePath("r.png")));
+        Scene sc;
+        Shape s;
+        s.image = dir.filePath("r.png");
+        sc.shapes = {s};
+        QVERIFY(save(sc, dir.filePath("i.animproj")));
+        const auto r = load(dir.filePath("i.animproj"));
+        QVERIFY(r);
+        QCOMPARE(r.value().shapes[0].image, s.image);
+        QCOMPARE(r.value().shapes[0].pixels.pixelColor(0, 0), QColor(Qt::red));
     }
     void rejectsBadFile() {
         QTemporaryFile f;

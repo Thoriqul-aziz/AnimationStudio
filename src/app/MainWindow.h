@@ -8,6 +8,7 @@
 class Canvas;
 class CurveEditor;
 class QMediaPlayer;
+class QNetworkAccessManager;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
@@ -52,6 +53,10 @@ private:
     void exportFrames();
     void exportVideo();
     void renderAll();
+    bool addImage(const QImage& image, const QString& name);  // needs a saved project
+    void generateImage();
+    QString lastPrompt;
+    QNetworkAccessManager* network = nullptr;
     QString findFfmpeg();
     Canvas* canvas;
     QListWidget* layers;

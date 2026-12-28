@@ -177,7 +177,8 @@ QPainterPath Scene::canvasPath(int i, int frame) const {
     return path;
 }
 bool Scene::bind(int i, const std::vector<int>& bones, int frame) {
-    if (bones.empty() || shapes[i].bone || shapes[i].group || shapes[i].parent) return false;
+    if (bones.empty() || shapes[i].bone || shapes[i].group || shapes[i].parent
+        || !shapes[i].image.isEmpty()) return false;
     std::vector<int> ids;
     for (int k : bones) {
         if (!shapes[k].bone || !world(k, frame).isIdentity()) return false;
@@ -357,6 +358,14 @@ void blur(QImage& image, int radius) {
 }
 
 void drawShape(QPainter& p, const Shape& s, int frame, const QPainterPath& path) {
+    if (!s.image.isEmpty()) {
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        if (!s.pixels.isNull()) return p.drawImage(s.localRect(), s.pixels);
+        p.setPen(QPen(Qt::red, 3));  // missing file
+        p.setBrush(Qt::lightGray);
+        p.drawRect(s.localRect());
+        return p.drawLine(s.localRect().topLeft(), s.localRect().bottomRight());
+    }
     if (s.filled()) {
         p.setPen(Qt::NoPen);
         p.setBrush(s.colorAt(frame));
@@ -452,7 +461,7 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
         QJsonArray nodes;
         for (const auto& n : s.nodes)
             nodes.append(QJsonArray{n.p.x(), n.p.y(), n.in.x(), n.in.y(), n.out.x(), n.out.y()});
-        shapes.append(QJsonObject{{"skin", skin}, {"mask", s.mask}, {"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
+        shapes.append(QJsonObject{{"image", s.image.isEmpty() ? QString() : folder.relativeFilePath(s.image)}, {"skin", skin}, {"mask", s.mask}, {"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
             {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
             {"h", s.size.height()}, {"tracks", tracks}});
@@ -486,6 +495,7 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
         s.closed = o["closed"].toBool();
         s.bone = o["bone"].toBool();
         s.mask = o["mask"].toBool();
+        s.image = o["image"].toString();  // resolved by loadProject
         for (const auto& id : o["skin"].toArray()) s.skin.push_back(id.toInt());
         s.limited = o["limited"].toBool();
         s.minAngle = o["min"].toDouble(-180);
@@ -530,7 +540,7 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
-    const auto data = QJsonDocument(QJsonObject{{"version", 15}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 16}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -543,7 +553,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 15) return Out::fail("Not a supported project");
+    if (version < 1 || version > 16) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");
@@ -564,6 +574,11 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
                 std::max(0.0, t["trimIn"].toDouble()), std::max(0.0, t["trimOut"].toDouble()),
                 std::max(0.0, t["fadeIn"].toDouble()), std::max(0.0, t["fadeOut"].toDouble())});
         }
+        for (auto& s : scene.shapes)
+            if (!s.image.isEmpty()) {
+                s.image = QDir::cleanPath(QFileInfo(path).absoluteDir().absoluteFilePath(s.image));
+                s.pixels = QImage(s.image);
+            }
         scenes.push_back(std::move(scene));
     }
     return Out::ok(std::move(scenes));

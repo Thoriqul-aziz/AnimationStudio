@@ -29,6 +29,8 @@ struct Node { QPointF p, in, out; };  // handles are offsets from p
 struct Shape {
     std::vector<Node> nodes;  // Bezier path when not empty
     bool closed = false;
+    QString image;   // absolute path of a bitmap; drawn in the shape rectangle
+    QImage pixels;   // loaded copy, null if the file is missing
     std::vector<int> skin;  // bone ids that bend this shape
     bool filled() const { return stroke.isEmpty() && (nodes.empty() || closed); }
     bool mask = false;  // inside a group: clips the other members, not drawn

@@ -230,7 +230,7 @@ Result<bool> exportSvg(const Scene& scene, int frame, const QString& path) {
     int clips = 0;
     for (int i = 0; i < int(scene.shapes.size()); ++i) {
         const auto& s = scene.shapes[i];
-        if (s.group || s.bone || scene.isMask(i)) continue;
+        if (s.group || s.bone || scene.isMask(i) || !s.image.isEmpty()) continue;  // bitmaps are left out
         const auto masks = scene.masksOn(i);
         for (int k : masks) {  // one nested clip group per mask
             const QString id = QString("clip%1").arg(++clips);

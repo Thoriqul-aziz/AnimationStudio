@@ -2,6 +2,7 @@
 #include "app/TrackView.h"
 #include "app/CurveEditor.h"
 #include "app/WaveView.h"
+#include "ai/GoogleImage.h"
 #include "core/Svg.h"
 #include "core/Video.h"
 #include <QtWidgets>
@@ -270,6 +271,22 @@ MainWindow::MainWindow() {
     file->addAction("Export PNG sequence…", this, [this] { exportFrames(); });
     file->addAction("Exit", QKeySequence::Quit, this, &QWidget::close);
 
+    file->insertAction(file->actions().last(), file->addAction("Import image…", this, [this] {
+        const auto p = QFileDialog::getOpenFileName(this, "Import image", {}, "Images (*.png *.jpg *.jpeg)");
+        if (p.isEmpty()) return;
+        const QImage image(p);
+        if (image.isNull()) QMessageBox::warning(this, "Import failed", "Cannot read this image");
+        else addImage(image, QFileInfo(p).completeBaseName());
+    }));
+    auto* studio = menuBar()->addMenu("&AI Studio");
+    studio->addAction("Generate image (Google)…", this, [this] { generateImage(); });
+    studio->addAction("Google API key…", this, [this] {
+        bool ok = false;
+        const auto key = QInputDialog::getText(this, "Google API key",
+            "Stored in Windows Credential Manager. Leave empty to remove.", QLineEdit::Password, {}, &ok);
+        if (ok && !aas::ai::storeKey(key.trimmed()))
+            QMessageBox::warning(this, "API key", "Could not change the stored key on this system.");
+    });
     auto* edit = menuBar()->addMenu("&Edit");
     auto* undo = history.createUndoAction(this);
     undo->setShortcut(QKeySequence::Undo);
@@ -730,6 +747,65 @@ void MainWindow::renderAll() {
                     QString("%1 of %2 videos rendered").arg(done).arg(jobs.size()), QMessageBox::Ok, this);
     box.setDetailedText(report.join('\n'));
     box.exec();
+}
+
+bool MainWindow::addImage(const QImage& image, const QString& name) {
+    if (filePath.isEmpty() && !saveFile(true)) return false;  // assets live beside the project
+    const QDir folder = QFileInfo(filePath).absoluteDir();
+    folder.mkpath("assets/images");
+    const auto path = folder.filePath("assets/images/"
+        + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmsszzz") + ".png");
+    if (!image.save(path)) { QMessageBox::warning(this, "Image", "Cannot write " + path); return false; }
+    aas::Shape s;
+    s.name = name.left(40);
+    s.image = path;
+    s.pixels = image;
+    s.size = image.size().scaled(std::min(image.width(), scene.width), std::min(image.height(), scene.height),
+                                 Qt::KeepAspectRatio);
+    s.tracks[aas::X][frame] = key(scene.width / 2.0);
+    s.tracks[aas::Y][frame] = key(scene.height / 2.0);
+    const auto before = scene;
+    scene.shapes.push_back(s);
+    selected = int(scene.shapes.size()) - 1;
+    commit(before, "Add image");
+    return true;
+}
+
+void MainWindow::generateImage() {
+    stop();
+    aas::ai::ImageRequest request;
+    request.apiKey = aas::ai::loadKey();
+    if (request.apiKey.isEmpty()) {
+        QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
+        return;
+    }
+    if (filePath.isEmpty() && !saveFile(true)) return;  // ask before spending money
+    bool ok = false;
+    const auto prompt = QInputDialog::getMultiLineText(this, "Generate image",
+        "Describe the image (Google may charge for each request)", lastPrompt, &ok);
+    if (!ok || prompt.trimmed().isEmpty()) return;
+    lastPrompt = prompt;  // kept for retry
+    request.prompt = prompt;
+    request.aspect = QInputDialog::getItem(this, "Generate image", "Aspect ratio",
+        {"1:1", "16:9", "9:16", "4:3", "3:4"}, 0, false, &ok);
+    if (!ok) return;
+    request.model = QSettings().value("google/model", request.model).toString();
+    if (!network) network = new QNetworkAccessManager(this);
+    auto* reply = aas::ai::requestImage(*network, request);
+    if (!reply) return;
+    QProgressDialog progress("Waiting for Google…", "Cancel", 0, 0, this);
+    progress.setWindowModality(Qt::WindowModal);
+    connect(&progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
+    QEventLoop loop;
+    connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    progress.show();
+    loop.exec();
+    const bool cancelled = progress.wasCanceled();
+    progress.close();
+    const auto result = aas::ai::readImage(*reply);
+    reply->deleteLater();
+    if (result) addImage(result.value(), prompt.simplified());
+    else if (!cancelled) QMessageBox::warning(this, "Generation failed", result.error());
 }
 
 void MainWindow::exportVideo() {
