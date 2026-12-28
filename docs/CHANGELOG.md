@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.11.0
+- SVG import and frame export.
 ## 0.10.0
 - Joint limits; project format version 7.
 ## 0.9.0

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(AIAnimationStudio VERSION 0.10.0 LANGUAGES CXX)
+project(AIAnimationStudio VERSION 0.11.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -10,7 +10,7 @@ else()
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-add_library(aas_core STATIC src/core/Log.cpp src/core/Scene.cpp)
+add_library(aas_core STATIC src/core/Log.cpp src/core/Scene.cpp src/core/Svg.cpp)
 target_include_directories(aas_core PUBLIC src)
 target_link_libraries(aas_core PUBLIC Qt6::Gui)
 

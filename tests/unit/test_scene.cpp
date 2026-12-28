@@ -1,4 +1,5 @@
 #include "app/Canvas.h"
+#include "core/Svg.h"
 #include "app/CurveEditor.h"
 #include "app/TrackView.h"
 #include <QtTest>
@@ -298,6 +299,33 @@ private slots:
         const auto r = load(dir.filePath("l.animproj"));
         QVERIFY(r);
         QCOMPARE(r.value().shapes[1].at(Rotation, 0), 0.0);
+    }
+    void svgImportExport() {
+        QTemporaryDir dir;
+        const auto write = [&](const char* name, const QByteArray& text) {
+            QFile f(dir.filePath(name));
+            if (f.open(QIODevice::WriteOnly)) f.write(text);
+            return f.fileName();
+        };
+        const auto r = importSvg(write("in.svg",
+            R"(<svg xmlns="http://www.w3.org/2000/svg"><g transform="translate(10,20)" fill="#ff0000">
+               <rect x="0" y="0" width="40" height="20"/><path d="m100 100 h50 v50 h-50 z"/>
+               </g><text>hi</text></svg>)"));
+        QVERIFY(r);
+        QCOMPARE(r.value().shapes.size(), size_t(2));
+        QCOMPARE(r.value().shapes[0].color, QColor(Qt::red));
+        QCOMPARE(r.value().shapes[0].at(X, 0), 30.0);
+        QCOMPARE(r.value().shapes[1].nodes.size(), size_t(4));
+        QCOMPARE(r.value().shapes[1].at(Y, 0), 145.0);
+        QVERIFY(r.value().warnings.join(' ').contains("text"));
+        Scene sc;
+        sc.shapes = r.value().shapes;
+        QVERIFY(exportSvg(sc, 0, dir.filePath("out.svg")));
+        const auto again = importSvg(dir.filePath("out.svg"));
+        QVERIFY(again);
+        QCOMPARE(again.value().shapes.size(), size_t(2));
+        QCOMPARE(again.value().shapes[1].at(X, 0), sc.shapes[1].at(X, 0));
+        QVERIFY(!importSvg(write("bad.svg", "<svg><rect")));
     }
     void rejectsBadFile() {
         QTemporaryFile f;

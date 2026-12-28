@@ -1,6 +1,7 @@
 #include "app/Canvas.h"
 #include "app/TrackView.h"
 #include "app/CurveEditor.h"
+#include "core/Svg.h"
 #include <QtWidgets>
 
 namespace {
@@ -160,6 +161,29 @@ MainWindow::MainWindow() {
     });
     file->addAction("Save", QKeySequence::Save, this, [this] { saveFile(false); });
     file->addAction("Save as…", QKeySequence::SaveAs, this, [this] { saveFile(true); });
+    file->addAction("Import SVG…", this, [this] {
+        const auto p = QFileDialog::getOpenFileName(this, "Import SVG", {}, "SVG (*.svg)");
+        if (p.isEmpty()) return;
+        const auto r = aas::importSvg(p);
+        if (!r) { QMessageBox::warning(this, "Import failed", r.error()); return; }
+        stop();
+        const auto before = scene;
+        std::set<int> added;
+        for (auto s : r.value().shapes) {
+            added.insert(int(scene.shapes.size()));
+            scene.shapes.push_back(std::move(s));
+        }
+        selected = added.size() > 1 ? scene.group(added, frame) : *added.begin();
+        commit(before, "Import SVG");
+        if (!r.value().warnings.isEmpty())
+            QMessageBox::information(this, "Imported with changes", r.value().warnings.join("\n"));
+    });
+    file->addAction("Export frame as SVG…", this, [this] {
+        const auto p = QFileDialog::getSaveFileName(this, "Export SVG", {}, "SVG (*.svg)");
+        if (p.isEmpty()) return;
+        const auto r = aas::exportSvg(scene, frame, p);
+        if (!r) QMessageBox::warning(this, "Export failed", r.error());
+    });
     file->addAction("Export PNG sequence…", this, [this] { exportFrames(); });
     file->addAction("Exit", QKeySequence::Quit, this, &QWidget::close);
 
