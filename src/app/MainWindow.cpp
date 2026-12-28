@@ -107,11 +107,12 @@ MainWindow::MainWindow() {
 
     auto* props = new QWidget;
     auto* form = new QFormLayout(props);
-    const char* names[] = {"X", "Y", "Rotation", "Scale", "Opacity"};
+    const char* names[] = {"X", "Y", "Rotation", "Scale", "Opacity", "Blur", "Shadow"};
     for (int i = 0; i < aas::PropCount; ++i) {
         auto* f = fields[i] = new QDoubleSpinBox;
-        f->setRange(i == aas::Opacity || i == aas::Scale ? 0 : -100000, i == aas::Opacity ? 1 : 100000);
-        f->setSingleStep(i == aas::Opacity || i == aas::Scale ? 0.1 : 1);
+        f->setRange(i >= aas::Scale ? 0 : -100000,
+                    i == aas::Opacity || i == aas::Shadow ? 1 : i == aas::Blur ? 100 : 100000);
+        f->setSingleStep(i == aas::Scale || i == aas::Opacity || i == aas::Shadow ? 0.1 : 1);
         f->setKeyboardTracking(false);
         form->addRow(names[i], f);
         connect(f, &QDoubleSpinBox::valueChanged, this, [this, i](double v) {
@@ -190,7 +191,7 @@ MainWindow::MainWindow() {
     auto* graph = new QWidget;
     auto* graphLayout = new QVBoxLayout(graph);
     auto* which = new QComboBox;
-    which->addItems({"X", "Y", "Rotation", "Scale", "Opacity"});
+    which->addItems({"X", "Y", "Rotation", "Scale", "Opacity", "Blur", "Shadow"});
     curve = new CurveEditor(*this);
     graphLayout->addWidget(which);
     graphLayout->addWidget(curve, 1);
@@ -497,7 +498,8 @@ void MainWindow::refresh() {
     bool keyed = false;
     for (int i = 0; i < aas::PropCount; ++i) {
         const QSignalBlocker block(fields[i]);
-        fields[i]->setEnabled(selected >= 0);
+        fields[i]->setEnabled(selected >= 0 && (i < aas::Blur
+            || (!scene.shapes[selected].group && !scene.shapes[selected].bone)));
         if (selected < 0) continue;
         fields[i]->setValue(scene.shapes[selected].at(aas::Prop(i), frame));
         keyed |= scene.shapes[selected].tracks[i].count(frame) > 0;

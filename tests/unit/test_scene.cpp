@@ -430,6 +430,34 @@ private slots:
         QCOMPARE(load(old.fileName()).value().frames, 5);
         w.history.setClean();
     }
+    void filters() {
+        Scene sc;
+        sc.width = sc.height = 100;
+        Shape s;
+        s.size = {40, 40};
+        s.color = Qt::red;
+        s.tracks[X] = s.tracks[Y] = {{0, {50, Interp::Linear}}};
+        sc.shapes = {s};
+        const auto pixel = [&](int x) {
+            QImage image(100, 100, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QPainter p(&image);
+            paint(p, sc, 0);
+            p.end();
+            return image.pixelColor(x, x);
+        };
+        QCOMPARE(pixel(73), QColor(Qt::white));
+        sc.shapes[0].tracks[Shadow] = {{0, {1, Interp::Linear}}};
+        QVERIFY(pixel(73).green() < 200);  // shadow below and right
+        QCOMPARE(pixel(50), QColor(Qt::red));
+        sc.shapes[0].tracks[Shadow].clear();
+        sc.shapes[0].tracks[Blur] = {{0, {12, Interp::Linear}}};
+        QVERIFY(pixel(72).green() < 255);  // soft edge spills outward
+        QVERIFY(pixel(32).green() > 0);
+        QTemporaryDir dir;
+        QVERIFY(save(sc, dir.filePath("f.animproj")));
+        QCOMPARE(load(dir.filePath("f.animproj")).value().shapes[0].at(Blur, 0), 12.0);
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

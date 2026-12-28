@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.15.0
+- Animatable blur and drop shadow; project format version 10.
 ## 0.14.0
 - Multiple scenes; project format version 9. Export covers the current scene.
 ## 0.13.0

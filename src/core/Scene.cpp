@@ -46,6 +46,8 @@ double valueAt(const Track& t, int frame, double fallback) {
 double Shape::at(Prop p, int frame) const {
     const double v = valueAt(tracks[p], frame, kDefaults[p]);
     if (p == Rotation) return limit(v);
+    if (p == Blur) return std::clamp(v, 0.0, 100.0);
+    if (p == Shadow) return std::clamp(v, 0.0, 1.0);
     return p == Scale || p == Opacity ? std::max(v, 0.0) : v;  // handles may overshoot
 }
 
@@ -280,6 +282,50 @@ int Scene::insert(std::vector<Shape> parts, int at) {
     return at + root;
 }
 
+namespace {
+// Three box passes per axis approximate a Gaussian. Pixels are premultiplied.
+void blur(QImage& image, int radius) {
+    if (radius < 1) return;
+    const int w = image.width(), h = image.height(), size = 2 * radius + 1;
+    std::vector<quint32> line(std::max(w, h));
+    const auto pass = [&](quint32* px, int count, int step) {
+        for (int i = 0; i < count; ++i) line[i] = px[i * step];
+        unsigned sum[4]{};
+        const auto add = [&](int i, int sign) {
+            if (i < 0 || i >= count) return;  // outside is transparent
+            for (int ch = 0; ch < 4; ++ch) sum[ch] += sign * int((line[i] >> (8 * ch)) & 255);
+        };
+        for (int i = -radius; i <= radius; ++i) add(i, 1);
+        for (int i = 0; i < count; ++i) {
+            px[i * step] = (sum[0] / size) | (sum[1] / size) << 8 | (sum[2] / size) << 16 | (sum[3] / size) << 24;
+            add(i - radius, -1);
+            add(i + radius + 1, 1);
+        }
+    };
+    auto* bits = reinterpret_cast<quint32*>(image.bits());
+    for (int n = 0; n < 3; ++n) {
+        for (int y = 0; y < h; ++y) pass(bits + y * w, w, 1);
+        for (int x = 0; x < w; ++x) pass(bits + x, h, w);
+    }
+}
+
+void drawShape(QPainter& p, const Shape& s, int frame) {
+    const QRectF r = s.localRect();
+    p.setPen(Qt::NoPen);
+    p.setBrush(s.colorAt(frame));
+    const QPen line(s.colorAt(frame), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    if (!s.nodes.empty()) {
+        if (s.closed) p.drawPath(s.path());
+        else p.strokePath(s.path(), line);
+    } else if (!s.stroke.isEmpty()) {
+        p.setBrush(Qt::NoBrush);
+        p.setPen(line);
+        p.drawPolyline(s.stroke);
+    } else if (s.ellipse) p.drawEllipse(r);
+    else p.drawRect(r);
+}
+}
+
 void paint(QPainter& p, const Scene& scene, int frame) {
     p.setRenderHint(QPainter::Antialiasing);
     for (int i = 0; i < int(scene.shapes.size()); ++i) {
@@ -288,20 +334,37 @@ void paint(QPainter& p, const Scene& scene, int frame) {
         p.save();
         for (int k : scene.masksOn(i))  // set before the shape's own transform
             p.setClipPath(scene.world(k, frame).map(scene.shapes[k].outline()), Qt::IntersectClip);
-        p.setTransform(scene.world(i, frame), true);
+        const double soft = s.at(Blur, frame), shadow = s.at(Shadow, frame);
+        const QTransform world = scene.world(i, frame);
         p.setOpacity(scene.opacity(i, frame));
-        p.setPen(Qt::NoPen);
-        p.setBrush(s.colorAt(frame));
-        const QRectF r(QPointF(-s.size.width() / 2, -s.size.height() / 2), s.size);
-        if (!s.nodes.empty()) {
-            if (s.closed) p.drawPath(s.path());
-            else p.strokePath(s.path(), QPen(s.colorAt(frame), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        } else if (!s.stroke.isEmpty()) {
-            p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(s.colorAt(frame), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            p.drawPolyline(s.stroke);
-        } else if (s.ellipse) p.drawEllipse(r);
-        else p.drawRect(r);
+        if (soft <= 0 && shadow <= 0) {
+            p.setTransform(world, true);
+            drawShape(p, s, frame);
+        } else {  // filtered shapes go through an offscreen image at scene resolution
+            const double pad = soft + 24;
+            const QRect area = (scene.bounds(i, frame).adjusted(-pad, -pad, pad, pad)
+                & QRectF(-pad, -pad, scene.width + 2 * pad, scene.height + 2 * pad)).toAlignedRect();
+            if (!area.isEmpty()) {
+                QImage layer(area.size(), QImage::Format_ARGB32_Premultiplied);
+                layer.fill(Qt::transparent);
+                QPainter lp(&layer);
+                lp.setRenderHint(QPainter::Antialiasing);
+                lp.setTransform(world * QTransform::fromTranslate(-area.x(), -area.y()));
+                drawShape(lp, s, frame);
+                lp.end();
+                if (shadow > 0) {
+                    QImage dark = layer;
+                    QPainter dp(&dark);
+                    dp.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                    dp.fillRect(dark.rect(), QColor(0, 0, 0, qRound(160 * shadow)));
+                    dp.end();
+                    blur(dark, 3);
+                    p.drawImage(area.topLeft() + QPoint(10, 10), dark);
+                }
+                blur(layer, qRound(soft / 3));
+                p.drawImage(area.topLeft(), layer);
+            }
+        }
         p.restore();
     }
 }
@@ -393,7 +456,7 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
         for (const auto& pt : o["stroke"].toArray())
             s.stroke << QPointF(pt.toArray()[0].toDouble(), pt.toArray()[1].toDouble());
         const auto tracks = o["tracks"].toArray();
-        if (tracks.size() != PropCount || !s.color.isValid())
+        if (tracks.size() < 5 || tracks.size() > PropCount || !s.color.isValid())
             return Result<Scene>::fail("Damaged shape: " + s.name);
         bool good = true;
         for (int p = 0; p < PropCount; ++p) good &= fromJson(tracks[p], s.tracks[p]);
@@ -417,7 +480,7 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene));
-    const auto data = QJsonDocument(QJsonObject{{"version", 9}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 10}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -430,7 +493,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 9) return Out::fail("Not a supported project");
+    if (version < 1 || version > 10) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");
