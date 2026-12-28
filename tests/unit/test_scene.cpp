@@ -1,5 +1,6 @@
 #include "app/Canvas.h"
 #include "core/Svg.h"
+#include "core/Wav.h"
 #include "app/CurveEditor.h"
 #include "app/TrackView.h"
 #include <QtTest>
@@ -483,6 +484,35 @@ private slots:
         QVERIFY(!sc.bind(0, {2}, 0));  // posed bone
         sc.remove(1);
         QVERIFY(!sc.skinned(0));
+    }
+    void wavAudio() {
+        QTemporaryDir dir;
+        QByteArray wav;
+        QDataStream out(&wav, QIODevice::WriteOnly);
+        out.setByteOrder(QDataStream::LittleEndian);
+        out.writeRawData("RIFF", 4); out << quint32(36 + 16000); out.writeRawData("WAVEfmt ", 8);
+        out << quint32(16) << quint16(1) << quint16(1) << quint32(8000) << quint32(16000)
+            << quint16(2) << quint16(16);
+        out.writeRawData("data", 4); out << quint32(16000);
+        for (int i = 0; i < 8000; ++i) out << qint16(i < 4000 ? 0 : -16384);
+        QFile f(dir.filePath("v.wav"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(wav);
+        f.close();
+        const auto r = readWav(f.fileName());
+        QVERIFY(r);
+        QCOMPARE(r.value().seconds, 1.0);
+        QCOMPARE(r.value().peaks[10], 0.f);
+        QCOMPARE(r.value().peaks[150], 0.5f);
+        Scene sc;
+        sc.audio = f.fileName();
+        const auto project = dir.filePath("a.animproj");
+        QVERIFY(save(sc, project));
+        QFile saved(project);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QVERIFY(saved.readAll().contains("\"v.wav\""));  // stored relative
+        QCOMPARE(load(project).value().audio, sc.audio);
+        QVERIFY(!readWav(project));
     }
     void rejectsBadFile() {
         QTemporaryFile f;

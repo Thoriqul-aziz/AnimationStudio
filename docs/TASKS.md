@@ -10,6 +10,9 @@
 - [x] P2.4: SVG import/export
 - [x] P2.5: clipping masks (hard edges)
 - [x] P2.6: duplicate, cut, copy, paste of shapes
+- [x] P3.1: WAV import and waveform
+- [ ] P3.2: audio playback in sync, start offset, multiple tracks
+- [ ] P3.3: FFmpeg video export
 - [x] P2.9: path skinning with automatic weights (weight painting later)
 - [x] P2.8: blur and drop shadow (per shape, not groups)
 - [x] P2.7: multiple scenes (sequences, transitions, notes later)

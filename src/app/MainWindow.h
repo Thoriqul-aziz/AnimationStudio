@@ -13,6 +13,7 @@ class QLabel;
 class QListWidget;
 class QSlider;
 class TrackView;
+class WaveView;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -51,6 +52,7 @@ private:
     QListWidget* layers;
     QSlider* slider;
     TrackView* trackView;
+    WaveView* waveView;
     CurveEditor* curve;
     QLabel* frameLabel;
     QComboBox* interpBox;

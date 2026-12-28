@@ -19,6 +19,7 @@
 | Multiple scenes | Add, delete, undo, file tested on Linux; rename, duplicate, reorder not tested |
 | Blur, drop shadow | Rendering and file tested on Linux; not in SVG export; speed not measured |
 | Bone skinning | Deformation and file tested on Linux; bind menu not tested |
+| WAV import and waveform | Parsing and paths tested on Linux (16-bit mono); drawing not checked; no playback |
 | Zoom/pan | Implemented, not tested |
 | Logging with secret redaction | Tested on Linux |
 | Windows build, CI | Written, never run |

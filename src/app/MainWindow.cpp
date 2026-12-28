@@ -1,6 +1,7 @@
 #include "app/Canvas.h"
 #include "app/TrackView.h"
 #include "app/CurveEditor.h"
+#include "app/WaveView.h"
 #include "core/Svg.h"
 #include <QtWidgets>
 
@@ -181,6 +182,8 @@ MainWindow::MainWindow() {
     scroll->setWidgetResizable(true);
     scroll->setWidget(trackView);
     scroll->setMinimumHeight(100);
+    waveView = new WaveView(*this);
+    column->addWidget(waveView);
     column->addWidget(scroll);
     auto* play = new QPushButton("Play / Stop");
     row->addWidget(play);
@@ -251,6 +254,23 @@ MainWindow::MainWindow() {
         if (p.isEmpty()) return;
         const auto r = aas::exportSvg(scene, frame, p);
         if (!r) QMessageBox::warning(this, "Export failed", r.error());
+    });
+    file->addAction("Import audio (WAV)…", this, [this] {
+        const auto p = QFileDialog::getOpenFileName(this, "Import audio", {}, "WAV (*.wav)");
+        if (p.isEmpty()) return;
+        const auto r = aas::readWav(p);
+        if (!r) { QMessageBox::warning(this, "Import failed", r.error()); return; }
+        const auto before = scene;
+        scene.audio = p;
+        commit(before, "Import audio");
+        statusBar()->showMessage(QString("Audio lasts %1 frames. No sound playback yet.")
+            .arg(qCeil(r.value().seconds * scene.fps)), 8000);
+    });
+    file->addAction("Remove audio", this, [this] {
+        if (scene.audio.isEmpty()) return;
+        const auto before = scene;
+        scene.audio.clear();
+        commit(before, "Remove audio");
     });
     file->addAction("Export PNG sequence…", this, [this] { exportFrames(); });
     file->addAction("Exit", QKeySequence::Quit, this, &QWidget::close);
@@ -535,6 +555,7 @@ void MainWindow::refresh() {
     trackView->setMinimumHeight(n * TrackView::kRow);
     trackView->update();
     curve->update();
+    waveView->sync();
 }
 
 void MainWindow::reset(std::vector<aas::Scene> next, const QString& path) {

@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.17.0
+- One WAV per scene with waveform; project format version 12.
 ## 0.16.0
 - Paths bend with bones; project format version 11.
 ## 0.15.0
