@@ -5,8 +5,8 @@
 
 namespace aas {
 struct Panel {
-    QString title, location, characters, action, dialogue, camera, imagePrompt;
-    QString link;  // name of the animation scene made from this panel
+    QString title{}, location{}, characters{}, action{}, dialogue{}, camera{}, imagePrompt{};
+    QString link{};  // name of the animation scene made from this panel
     double seconds = 3;
     bool approved = false;
 };
