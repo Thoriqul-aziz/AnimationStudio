@@ -3,6 +3,7 @@
 #include "app/CurveEditor.h"
 #include "app/WaveView.h"
 #include "ai/GoogleImage.h"
+#include "core/Characters.h"
 #include "core/Svg.h"
 #include "core/Video.h"
 #include <QtWidgets>
@@ -280,6 +281,7 @@ MainWindow::MainWindow() {
     }));
     auto* studio = menuBar()->addMenu("&AI Studio");
     studio->addAction("Generate image (Google)…", this, [this] { generateImage(); });
+    studio->addAction("Characters…", this, [this] { editCharacter(); });
     studio->addAction("Google API key…", this, [this] {
         bool ok = false;
         const auto key = QInputDialog::getText(this, "Google API key",
@@ -771,6 +773,66 @@ bool MainWindow::addImage(const QImage& image, const QString& name) {
     return true;
 }
 
+void MainWindow::editCharacter() {
+    if (filePath.isEmpty() && !saveFile(true)) return;
+    const auto folder = QFileInfo(filePath).absolutePath();
+    const auto loaded = aas::loadCharacters(folder);
+    if (!loaded) { QMessageBox::warning(this, "Characters", loaded.error()); return; }
+    auto all = loaded.value();
+    QStringList names;
+    for (const auto& c : all) names << c.name;
+    bool ok = false;
+    const auto name = QInputDialog::getItem(this, "Characters", "Choose one, or type a new name",
+                                            names, 0, true, &ok).trimmed();
+    if (!ok || name.isEmpty()) return;
+    const int at = names.indexOf(name);
+    aas::Character c = at < 0 ? aas::Character{name, {}, {}, {}, {}, {}, {}, {}} : all[at];
+    QDialog dialog(this);
+    dialog.setWindowTitle(name);
+    auto* form = new QFormLayout(&dialog);
+    const auto field = [&](const char* label, const QString& text) {
+        auto* edit = new QLineEdit(text);
+        form->addRow(label, edit);
+        return edit;
+    };
+    auto* description = field("Description", c.description);
+    auto* clothing = field("Clothing", c.clothing);
+    auto* colors = field("Color palette", c.colors);
+    auto* face = field("Facial features", c.face);
+    auto* style = field("Style", c.style);
+    auto* images = new QListWidget;
+    images->addItems(c.images);
+    form->addRow("Reference images", images);
+    auto* add = new QPushButton("Add images…");
+    auto* clear = new QPushButton("Clear images");
+    auto* remove = new QCheckBox("Delete this character");
+    form->addRow(add);
+    form->addRow(clear);
+    form->addRow(remove);
+    connect(add, &QPushButton::clicked, &dialog, [&] {
+        for (const auto& p : QFileDialog::getOpenFileNames(&dialog, "References", {}, "Images (*.png *.jpg *.jpeg)"))
+            if (images->count() < aas::ai::ImageRequest::kMaxReferences) images->addItem(p);
+    });
+    connect(clear, &QPushButton::clicked, images, &QListWidget::clear);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (!dialog.exec()) return;
+    c.description = description->text();
+    c.clothing = clothing->text();
+    c.colors = colors->text();
+    c.face = face->text();
+    c.style = style->text();
+    c.images.clear();
+    for (int i = 0; i < images->count(); ++i) c.images << images->item(i)->text();
+    if (at < 0) all.push_back(c);
+    else all[at] = c;
+    if (remove->isChecked()) all.erase(all.begin() + (at < 0 ? int(all.size()) - 1 : at));
+    const auto saved = aas::saveCharacters(folder, all);
+    if (!saved) QMessageBox::warning(this, "Characters", saved.error());
+}
+
 void MainWindow::generateImage() {
     stop();
     aas::ai::ImageRequest request;
@@ -785,6 +847,13 @@ void MainWindow::generateImage() {
     auto* form = new QFormLayout(&dialog);
     auto* prompt = new QPlainTextEdit(lastPrompt);
     form->addRow("Description", prompt);
+    const auto folder = QFileInfo(filePath).absolutePath();
+    const auto library = aas::loadCharacters(folder);
+    auto characters = library ? library.value() : std::vector<aas::Character>{};
+    auto* character = new QComboBox;
+    character->addItem("(none)");
+    for (const auto& c : characters) character->addItem(c.name);
+    form->addRow("Character", character);
     auto* aspect = new QComboBox;
     aspect->addItems({"1:1", "16:9", "9:16", "4:3", "3:4"});
     form->addRow("Aspect ratio", aspect);
@@ -793,6 +862,11 @@ void MainWindow::generateImage() {
     auto* references = new QListWidget;
     references->addItems(lastReferences);
     form->addRow("References (sent to Google)", references);
+    // Choosing a character replaces the references with its saved images.
+    connect(character, &QComboBox::activated, &dialog, [&](int i) {
+        references->clear();
+        if (i > 0) references->addItems(characters[i - 1].images.mid(0, aas::ai::ImageRequest::kMaxReferences));
+    });
     const auto addReference = [&](const QString& path) {
         if (!path.isEmpty() && references->count() < aas::ai::ImageRequest::kMaxReferences) references->addItem(path);
     };
@@ -825,7 +899,8 @@ void MainWindow::generateImage() {
         }
         request.references << image;
     }
-    request.prompt = lastPrompt;
+    const int chosen = character->currentIndex() - 1;
+    request.prompt = chosen < 0 ? lastPrompt : characters[chosen].promptText() + "\n\n" + lastPrompt;
     request.aspect = aspect->currentText();
     request.model = model->text().trimmed();
     QSettings().setValue("google/model", request.model);
@@ -843,8 +918,13 @@ void MainWindow::generateImage() {
     progress.close();
     const auto result = aas::ai::readImage(*reply);
     reply->deleteLater();
-    if (result) addImage(result.value(), lastPrompt.simplified());
-    else if (!cancelled) QMessageBox::warning(this, "Generation failed", result.error());
+    if (!result) {
+        if (!cancelled) QMessageBox::warning(this, "Generation failed", result.error());
+    } else if (addImage(result.value(), lastPrompt.simplified()) && chosen >= 0) {
+        characters[chosen].history << lastPrompt;
+        const auto saved = aas::saveCharacters(folder, characters);
+        if (!saved) statusBar()->showMessage(saved.error(), 8000);
+    }
 }
 
 void MainWindow::exportVideo() {

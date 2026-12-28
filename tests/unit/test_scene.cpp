@@ -1,6 +1,7 @@
 #include "app/Canvas.h"
 #include "ai/GoogleImage.h"
 #include "core/Svg.h"
+#include "core/Characters.h"
 #include <QTcpServer>
 #include <QTcpSocket>
 #include "core/Wav.h"
@@ -745,6 +746,29 @@ private slots:
         QVERIFY(r);
         QCOMPARE(r.value().shapes[0].image, s.image);
         QCOMPARE(r.value().shapes[0].pixels.pixelColor(0, 0), QColor(Qt::red));
+    }
+    void characterLibrary() {
+        QTemporaryDir source, project;
+        QImage red(4, 4, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        QVERIFY(red.save(source.filePath("fox.png")));
+        QVERIFY(loadCharacters(project.path()).value().empty());
+        Character c{"Fox", "small", "blue scarf", "", "", "flat", {source.filePath("fox.png")}, {"waving"}};
+        QVERIFY(saveCharacters(project.path(), {c}));
+        const auto r = loadCharacters(project.path());
+        QVERIFY(r);
+        const auto& back = r.value()[0];
+        QVERIFY(back.images[0].startsWith(QDir::cleanPath(project.path())));  // copied in
+        QCOMPARE(QImage(back.images[0]).pixelColor(0, 0), QColor(Qt::red));
+        QCOMPARE(back.history, c.history);
+        QCOMPARE(back.promptText(), QString("Character: Fox\nDescription: small\nClothing: blue scarf\nArt style: flat"));
+        QVERIFY(saveCharacters(project.path(), r.value()));  // no second copy
+        QCOMPARE(loadCharacters(project.path()).value()[0].images, back.images);
+        QFile file(project.filePath("assets/characters/characters.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{oops");
+        file.close();
+        QVERIFY(!loadCharacters(project.path()));
     }
     void rejectsBadFile() {
         QTemporaryFile f;

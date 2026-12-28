@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.26.0
+- Character library stored in the project folder.
 ## 0.25.0
 - Reference images and model field for image generation.
 ## 0.24.0
