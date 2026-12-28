@@ -193,6 +193,10 @@ MainWindow::MainWindow() {
     auto* redo = history.createRedoAction(this);
     redo->setShortcut(QKeySequence::Redo);
     edit->addActions({undo, redo});
+    edit->addAction("Cut", QKeySequence::Cut, this, &MainWindow::cut);
+    edit->addAction("Copy", QKeySequence::Copy, this, &MainWindow::copy);
+    edit->addAction("Paste", QKeySequence::Paste, this, &MainWindow::paste);
+    edit->addAction("Duplicate", QKeySequence("Ctrl+D"), this, &MainWindow::duplicate);
     edit->addAction("Delete shape", QKeySequence::Delete, this, [this] {
         if (selected < 0) return;
         const auto before = scene;
@@ -324,6 +328,46 @@ void MainWindow::keyColor(const QColor& c) {
 
 void MainWindow::commit(const aas::Scene& before, const QString& what) {
     history.push(new Edit(*this, before, what));
+}
+
+void MainWindow::copy() {
+    if (selected < 0) return;
+    clipboard.clear();
+    for (int i : scene.subtree(selected)) clipboard.push_back(scene.shapes[i]);
+}
+
+void MainWindow::cut() {
+    if (selected < 0) return;
+    copy();
+    const auto before = scene;
+    const auto all = scene.subtree(selected);
+    for (auto it = all.rbegin(); it != all.rend(); ++it) scene.shapes.erase(scene.shapes.begin() + *it);
+    selected = -1;
+    commit(before, "Cut");
+}
+
+void MainWindow::paste() {
+    if (clipboard.empty()) return;
+    auto parts = clipboard;
+    std::set<int> ids;
+    for (const auto& s : parts) if (s.id) ids.insert(s.id);
+    for (auto& s : parts) if (!ids.count(s.parent)) s.parent = 0;  // lands at top level
+    const auto before = scene;
+    selected = scene.insert(std::move(parts), int(scene.shapes.size()));
+    commit(before, "Paste");
+}
+
+void MainWindow::duplicate() {
+    if (selected < 0) return;
+    const auto all = scene.subtree(selected);
+    std::vector<aas::Shape> parts;
+    for (int i : all) {
+        parts.push_back(scene.shapes[i]);
+        if (i == selected) parts.back().name += " copy";
+    }
+    const auto before = scene;
+    selected = scene.insert(std::move(parts), all.back() + 1);
+    commit(before, "Duplicate");
 }
 
 void MainWindow::refresh() {

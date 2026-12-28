@@ -363,6 +363,35 @@ private slots:
         QVERIFY(sc.ungroup(2));
         QCOMPARE(pixel(sc, 20), QColor(Qt::red));  // ungrouped mask is inert
     }
+    void duplicateCopyPaste() {
+        MainWindow w;
+        Shape a, b;
+        a.name = "A";
+        a.tracks[X] = {{0, {10, Interp::Linear}}};
+        b.tracks[X] = {{0, {90, Interp::Linear}}};
+        w.scene.shapes = {a, b};
+        w.selected = w.scene.group({0, 1}, 0);
+        w.refresh();
+        w.duplicate();
+        QCOMPARE(w.scene.shapes.size(), size_t(6));
+        QCOMPARE(w.selected, 5);
+        QCOMPARE(w.scene.subtree(5), (std::vector<int>{3, 4, 5}));
+        QCOMPARE(w.scene.subtree(2), (std::vector<int>{0, 1, 2}));
+        QCOMPARE(w.scene.bounds(5, 0), w.scene.bounds(2, 0));
+        w.copy();
+        w.cut();
+        QCOMPARE(w.scene.shapes.size(), size_t(3));
+        w.paste();
+        w.paste();
+        QCOMPARE(w.scene.shapes.size(), size_t(9));
+        QCOMPARE(w.scene.subtree(8), (std::vector<int>{6, 7, 8}));
+        QTemporaryDir dir;
+        QVERIFY(save(w.scene, dir.filePath("d.animproj")));
+        QVERIFY(load(dir.filePath("d.animproj")));  // ids stay unique
+        w.history.undo();
+        QCOMPARE(w.scene.shapes.size(), size_t(6));
+        w.history.setClean();
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

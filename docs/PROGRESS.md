@@ -15,6 +15,7 @@
 | Joint limits | Model, IK and file tested; menu dialogs not tested |
 | SVG import/export | Basic shapes tested on Linux; arcs, gradients, text unsupported |
 | Clipping masks | Render, file, SVG export tested on Linux; menu not tested |
+| Duplicate, cut, copy, paste | Tested on Linux (shortcuts not tested) |
 | Zoom/pan | Implemented, not tested |
 | Logging with secret redaction | Tested on Linux |
 | Windows build, CI | Written, never run |

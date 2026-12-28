@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.13.0
+- Duplicate, cut, copy, paste.
 ## 0.12.0
 - Clipping masks; project format version 8.
 ## 0.11.0

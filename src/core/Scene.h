@@ -72,7 +72,10 @@ struct Scene {
     bool attach(int i, int boneIndex, int frame);  // bone must be at rest, so nothing jumps
     // Two-bone IK: rotations for the parent bone and this bone so its tip reaches target.
     std::pair<double, double> ik(int i, QPointF target, int frame) const;
-    void remove(int i);   // a group takes its children with it
+    void remove(int i);
+    std::vector<int> subtree(int i) const;  // i and everything under it, in draw order
+    // Adds copies at list position `at` with fresh ids; returns the copied root's index.
+    int insert(std::vector<Shape> parts, int at);   // a group takes its children with it
 };
 
 void paint(QPainter& painter, const Scene& scene, int frame);

@@ -27,6 +27,10 @@ public:
     aas::Key key(double value) const;  // new key with the chosen easing
     void commit(const aas::Scene& before, const QString& what);
     void refresh();
+    void duplicate();
+    void copy();
+    void cut();
+    void paste();
     void stop() { timer.stop(); }
     bool openFile(const QString& path);
 protected:
@@ -49,5 +53,6 @@ private:
     QTimer timer;
     QElapsedTimer clock;
     int startFrame = 0;
+    std::vector<aas::Shape> clipboard;
     QString filePath;
 };

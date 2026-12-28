@@ -256,6 +256,30 @@ void Scene::remove(int i) {
     }
 }
 
+std::vector<int> Scene::subtree(int i) const {
+    std::vector<int> out;
+    for (int j = 0; j < int(shapes.size()); ++j)
+        for (int up = j; up >= 0; up = parentIndex(up))
+            if (up == i) { out.push_back(j); break; }
+    return out;
+}
+int Scene::insert(std::vector<Shape> parts, int at) {
+    if (parts.empty()) return -1;
+    int next = 1;
+    for (const auto& s : shapes) next = std::max(next, s.id + 1);
+    std::map<int, int> ids;
+    for (auto& s : parts)
+        if (s.id) { ids[s.id] = next; s.id = next++; }
+    int root = 0;
+    for (int k = 0; k < int(parts.size()); ++k) {
+        auto& s = parts[k];
+        if (const auto found = ids.find(s.parent); found != ids.end()) s.parent = found->second;
+        else root = k;
+    }
+    shapes.insert(shapes.begin() + at, parts.begin(), parts.end());
+    return at + root;
+}
+
 void paint(QPainter& p, const Scene& scene, int frame) {
     p.setRenderHint(QPainter::Antialiasing);
     for (int i = 0; i < int(scene.shapes.size()); ++i) {
