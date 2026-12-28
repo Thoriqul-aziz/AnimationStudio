@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.20.0
+- Audio start offset and volume; project format version 13.
 ## 0.19.0
 - MP4 export through external FFmpeg.
 ## 0.18.0

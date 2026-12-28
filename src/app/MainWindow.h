@@ -70,4 +70,6 @@ private:
     QMediaPlayer* player;
     void startPlayback(int from);
     void tick();
+    void startSound(qint64 ms);
+    bool soundStarted = false;
 };

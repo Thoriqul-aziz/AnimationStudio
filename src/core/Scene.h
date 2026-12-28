@@ -63,7 +63,9 @@ struct Scene {
     int width = 1280, height = 720, fps = 24, frames = 48;
     std::vector<Shape> shapes;  // bottom to top
     QString name;
-    QString audio;  // absolute path of a WAV, starting at frame 0
+    QString audio;  // absolute path of a WAV
+    int audioStart = 0;  // frame where the sound begins
+    double volume = 1;   // 0..1
     int parentIndex(int i) const;
     int depth(int i) const;
     bool isMask(int i) const;

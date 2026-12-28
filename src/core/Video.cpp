@@ -24,7 +24,9 @@ Result<bool> exportMp4(const Scene& scene, const QString& ffmpeg, const QString&
     const QString part = QFileInfo(output).absoluteFilePath() + ".part.mp4";
     QStringList args{"-y", "-nostdin", "-loglevel", "error",
                      "-framerate", QString::number(scene.fps), "-i", "frame_%05d.png"};
-    if (!scene.audio.isEmpty()) args << "-i" << scene.audio << "-c:a" << "aac";
+    if (!scene.audio.isEmpty()) args << "-i" << scene.audio << "-c:a" << "aac"
+             << "-af" << QString("volume=%1,adelay=%2:all=1").arg(scene.volume)
+                             .arg(qint64(scene.audioStart) * 1000 / scene.fps);
 #ifdef Q_OS_WIN
     const QString encoder = "h264_mf";  // Windows encoder, present in LGPL builds
 #else

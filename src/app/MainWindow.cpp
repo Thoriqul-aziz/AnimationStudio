@@ -266,6 +266,18 @@ MainWindow::MainWindow() {
         statusBar()->showMessage(QString("Audio lasts %1 frames.")
             .arg(qCeil(r.value().seconds * scene.fps)), 8000);
     });
+    file->addAction("Audio start and volume…", this, [this] {
+        if (scene.audio.isEmpty()) return;
+        bool ok = false;
+        const int start = QInputDialog::getInt(this, "Audio", "Starts at frame", scene.audioStart, 0, 100000, 1, &ok);
+        if (!ok) return;
+        const int percent = QInputDialog::getInt(this, "Audio", "Volume (%)", qRound(scene.volume * 100), 0, 100, 5, &ok);
+        if (!ok) return;
+        const auto before = scene;
+        scene.audioStart = start;
+        scene.volume = percent / 100.0;
+        commit(before, "Audio settings");
+    });
     file->addAction("Remove audio", this, [this] {
         if (scene.audio.isEmpty()) return;
         const auto before = scene;
@@ -520,12 +532,19 @@ void MainWindow::changeScenes(std::vector<aas::Scene> next, int index, const QSt
 void MainWindow::startPlayback(int from) {
     startFrame = from;
     clock.start();
-    if (!scene.audio.isEmpty()) {
-        const qint64 at = qint64(from) * 1000 / scene.fps;
-        player->setPosition(at);
-        player->play();
-    }
+    soundStarted = false;
+    player->pause();
+    startSound(qint64(from) * 1000 / scene.fps);
     timer.start(1000 / scene.fps);
+}
+
+void MainWindow::startSound(qint64 ms) {
+    const qint64 into = ms - qint64(scene.audioStart) * 1000 / scene.fps;
+    if (soundStarted || scene.audio.isEmpty() || into < 0) return;
+    soundStarted = true;
+    player->audioOutput()->setVolume(float(scene.volume));
+    player->setPosition(into);
+    player->play();
 }
 
 void MainWindow::stop() {
@@ -535,10 +554,12 @@ void MainWindow::stop() {
 
 void MainWindow::tick() {
     qint64 ms = qint64(startFrame) * 1000 / scene.fps + clock.elapsed();
+    startSound(ms);
     // Follow the audio if the two clocks drift apart.
+    const qint64 heard = player->position() + qint64(scene.audioStart) * 1000 / scene.fps;
     if (player->playbackState() == QMediaPlayer::PlayingState && player->position() > 0
-        && std::abs(player->position() - ms) > 80) {
-        ms = player->position();
+        && std::abs(heard - ms) > 80) {
+        ms = heard;
         startFrame = int(ms * scene.fps / 1000);
         clock.restart();
     }

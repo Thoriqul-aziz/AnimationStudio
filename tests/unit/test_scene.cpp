@@ -3,6 +3,7 @@
 #include "core/Wav.h"
 #include "core/Video.h"
 #include "app/CurveEditor.h"
+#include "app/WaveView.h"
 #include "app/TrackView.h"
 #include <QtTest>
 #include <QtWidgets>
@@ -555,6 +556,45 @@ private slots:
         QCOMPARE(QFileInfo(out).size(), size);  // cancel keeps the old video
         sc.audio = dir.filePath("gone.wav");
         QVERIFY(!exportMp4(sc, ffmpeg, out));
+    }
+    void audioStartAndVolume() {
+        MainWindow window;
+        window.scene.audio = "x.wav";
+        WaveView view(window);
+        view.resize(TrackView::kLabel + 16 + 470, 40);  // 10 px per frame
+        const auto send = [&](QEvent::Type type, double x) {
+            QMouseEvent e(type, {x, 20}, {x, 20}, Qt::LeftButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(&view, &e);
+        };
+        send(QEvent::MouseButtonPress, 200);
+        send(QEvent::MouseMove, 320);
+        send(QEvent::MouseButtonRelease, 320);
+        QCOMPARE(window.scene.audioStart, 12);
+        window.history.undo();
+        QCOMPARE(window.scene.audioStart, 0);
+        window.history.setClean();
+
+        const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+        if (ffmpeg.isEmpty()) QSKIP("FFmpeg not installed");
+        QTemporaryDir dir;
+        const auto wav = dir.filePath("tone.wav"), mp4 = dir.filePath("o.mp4"), back = dir.filePath("b.wav");
+        QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=1", wav}), 0);
+        Scene sc;
+        sc.width = sc.height = 32;
+        sc.frames = 24;
+        sc.audio = wav;
+        sc.audioStart = 12;
+        sc.volume = 0.5;
+        QVERIFY(exportMp4(sc, ffmpeg, mp4));
+        QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-i", mp4, back}), 0);
+        const auto r = readWav(back);
+        QVERIFY(r);
+        QVERIFY(r.value().peaks[40] < 0.01f);  // silent before frame 12
+        QVERIFY(r.value().peaks[150] > 0.04f && r.value().peaks[150] < 0.09f);  // half of 1/8
+        QVERIFY(save(sc, dir.filePath("v.animproj")));
+        const auto loaded = load(dir.filePath("v.animproj"));
+        QCOMPARE(loaded.value().audioStart, 12);
+        QCOMPARE(loaded.value().volume, 0.5);
     }
     void rejectsBadFile() {
         QTemporaryFile f;

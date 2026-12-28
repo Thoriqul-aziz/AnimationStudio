@@ -457,7 +457,7 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
             {"h", s.size.height()}, {"tracks", tracks}});
     }
-    return {{"audio", scene.audio.isEmpty() ? QString() : folder.relativeFilePath(scene.audio)},
+    return {{"audioStart", scene.audioStart}, {"volume", scene.volume}, {"audio", scene.audio.isEmpty() ? QString() : folder.relativeFilePath(scene.audio)},
         {"name", scene.name}, {"width", scene.width}, {"height", scene.height},
         {"fps", scene.fps}, {"frames", scene.frames}, {"shapes", shapes}};
 }
@@ -465,6 +465,8 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
 Result<Scene> sceneFromJson(const QJsonObject& root) {
     Scene sc;
     sc.name = root["name"].toString();
+    sc.audioStart = std::clamp(root["audioStart"].toInt(), 0, 100000);
+    sc.volume = std::clamp(root["volume"].toDouble(1), 0.0, 1.0);
     sc.width = root["width"].toInt();
     sc.height = root["height"].toInt();
     sc.fps = root["fps"].toInt();
@@ -526,7 +528,7 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
-    const auto data = QJsonDocument(QJsonObject{{"version", 12}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 13}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -539,7 +541,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 12) return Out::fail("Not a supported project");
+    if (version < 1 || version > 13) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");

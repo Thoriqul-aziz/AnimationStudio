@@ -12,7 +12,8 @@
 - [x] P2.6: duplicate, cut, copy, paste of shapes
 - [x] P3.1: WAV import and waveform
 - [x] P3.2: audio playback with the animation (listen test pending)
-- [ ] P3.4: audio start offset, volume, multiple tracks
+- [x] P3.4: audio start offset and volume
+- [ ] P3.5: multiple tracks, trim, fades, render queue
 - [x] P3.3: MP4 export with audio (current scene; queue later)
 - [x] P2.9: path skinning with automatic weights (weight painting later)
 - [x] P2.8: blur and drop shadow (per shape, not groups)
