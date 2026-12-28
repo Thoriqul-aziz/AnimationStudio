@@ -45,6 +45,7 @@ double valueAt(const Track& t, int frame, double fallback) {
 
 double Shape::at(Prop p, int frame) const {
     const double v = valueAt(tracks[p], frame, kDefaults[p]);
+    if (p == Rotation) return limit(v);
     return p == Scale || p == Opacity ? std::max(v, 0.0) : v;  // handles may overshoot
 }
 
@@ -207,11 +208,23 @@ std::pair<double, double> Scene::ik(int i, QPointF target, int frame) const {
     double bend = std::acos(std::clamp((d * d - a * a - b * b) / std::max(2 * a * b, 1e-9), -1.0, 1.0));
     const double now = angle(child.tip) + child.at(Rotation, frame) * M_PI / 180 - angle(first);
     if (std::sin(now) < 0) bend = -bend;  // keep the elbow on the same side
-    const double dir = angle(to) - std::atan2(b * std::sin(bend), a + b * std::cos(bend));
-    const double r1 = (dir - angle(first)) * 180 / M_PI;
-    const double r2 = (dir + bend - angle(child.tip)) * 180 / M_PI - r1;
-    const auto closest = [](double v, double previous) { return v + 360 * std::round((previous - v) / 360); };
-    return {closest(r1, root.at(Rotation, frame)), closest(r2, child.at(Rotation, frame))};
+    const auto solve = [&](double elbow) {
+        // Pick the equivalent angle nearest the allowed range, or the current pose.
+        const auto closest = [&](double v, const Shape& s) {
+            const double ref = s.limited ? (s.minAngle + s.maxAngle) / 2 : s.at(Rotation, frame);
+            return v + 360 * std::round((ref - v) / 360);
+        };
+        const double dir = angle(to) - std::atan2(b * std::sin(elbow), a + b * std::cos(elbow));
+        const double r1 = (dir - angle(first)) * 180 / M_PI;
+        const double r2 = (dir + elbow - angle(child.tip)) * 180 / M_PI - r1;
+        return std::pair(closest(r1, root), closest(r2, child));
+    };
+    const auto allowed = [&](const std::pair<double, double>& r) {
+        return root.limit(r.first) == r.first && child.limit(r.second) == r.second;
+    };
+    auto result = solve(bend);
+    if (!allowed(result) && allowed(solve(-bend))) result = solve(-bend);
+    return {root.limit(result.first), child.limit(result.second)};
 }
 void Scene::remove(int i) {
     const Shape gone = shapes[i];
@@ -286,12 +299,12 @@ Result<bool> save(const Scene& scene, const QString& path) {
         QJsonArray nodes;
         for (const auto& n : s.nodes)
             nodes.append(QJsonArray{n.p.x(), n.p.y(), n.in.x(), n.in.y(), n.out.x(), n.out.y()});
-        shapes.append(QJsonObject{{"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
+        shapes.append(QJsonObject{{"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
             {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
             {"h", s.size.height()}, {"tracks", tracks}});
     }
-    const QJsonObject root{{"version", 6}, {"width", scene.width}, {"height", scene.height},
+    const QJsonObject root{{"version", 7}, {"width", scene.width}, {"height", scene.height},
         {"fps", scene.fps}, {"frames", scene.frames}, {"shapes", shapes}};
     QSaveFile file(path);  // atomic: the old file survives a failed write
     const auto data = QJsonDocument(root).toJson();
@@ -310,7 +323,7 @@ Result<Scene> load(const QString& path) {
     sc.fps = root["fps"].toInt();
     sc.frames = root["frames"].toInt();
     const auto in = [](int v, int max) { return v >= 1 && v <= max; };
-    if (!in(root["version"].toInt(), 6) || !in(sc.width, 8192) || !in(sc.height, 8192)
+    if (!in(root["version"].toInt(), 7) || !in(sc.width, 8192) || !in(sc.height, 8192)
         || !in(sc.fps, 240) || !in(sc.frames, 100000))
         return Result<Scene>::fail("Not a supported project");
     for (const auto& v : root["shapes"].toArray()) {
@@ -321,6 +334,10 @@ Result<Scene> load(const QString& path) {
         s.group = o["group"].toBool();
         s.closed = o["closed"].toBool();
         s.bone = o["bone"].toBool();
+        s.limited = o["limited"].toBool();
+        s.minAngle = o["min"].toDouble(-180);
+        s.maxAngle = o["max"].toDouble(180);
+        if (s.minAngle > s.maxAngle) return Result<Scene>::fail("Damaged joint limits: " + s.name);
         s.tip = {o["tx"].toDouble(), o["ty"].toDouble()};
         for (const auto& value : o["nodes"].toArray()) {
             const auto n = value.toArray();

@@ -265,6 +265,40 @@ private slots:
         QCOMPARE(w.scene.shapes.size(), size_t(1));
         w.history.setClean();
     }
+    void jointLimits() {
+        Scene sc;
+        Shape upper, lower;
+        upper.bone = lower.bone = true;
+        upper.id = 1;
+        upper.tip = {100, 0};
+        lower.id = 2;
+        lower.parent = 1;
+        lower.pivot = {100, 0};
+        lower.tip = {100, 0};
+        sc.shapes = {upper, lower};
+        const auto reach = [&](QPointF target) {
+            Scene posed = sc;
+            const auto [r1, r2] = sc.ik(1, target, 0);
+            posed.shapes[0].tracks[Rotation][0] = {r1, Interp::Linear};
+            posed.shapes[1].tracks[Rotation][0] = {r2, Interp::Linear};
+            return std::pair(r2, posed.world(1, 0).map(QPointF(200, 0)));
+        };
+        for (const auto& [lo, hi] : {std::pair(0.0, 150.0), std::pair(-150.0, 0.0)}) {
+            sc.shapes[1].limited = true;
+            sc.shapes[1].minAngle = lo;
+            sc.shapes[1].maxAngle = hi;
+            const auto [elbow, tip] = reach({100, 100});
+            QVERIFY(elbow >= lo && elbow <= hi);
+            QVERIFY(QLineF(tip, {100, 100}).length() < 0.01);
+        }
+        sc.shapes[1].tracks[Rotation][0] = {90, Interp::Linear};
+        QCOMPARE(sc.shapes[1].at(Rotation, 0), 0.0);  // held at the limit
+        QTemporaryDir dir;
+        QVERIFY(save(sc, dir.filePath("l.animproj")));
+        const auto r = load(dir.filePath("l.animproj"));
+        QVERIFY(r);
+        QCOMPARE(r.value().shapes[1].at(Rotation, 0), 0.0);
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

@@ -209,6 +209,29 @@ MainWindow::MainWindow() {
         }
         commit(before, "Attach to bone");
     });
+    edit->addAction("Joint limits…", this, [this] {
+        if (selected < 0 || !scene.shapes[selected].bone)
+            return statusBar()->showMessage("Select a bone first", 5000);
+        const auto before = scene;
+        auto& s = scene.shapes[selected];
+        bool ok = false;
+        const double lo = QInputDialog::getDouble(this, "Joint limits", "Minimum angle (degrees)",
+            s.limited ? s.minAngle : -180, -360, 360, 1, &ok);
+        if (!ok) return;
+        const double hi = QInputDialog::getDouble(this, "Joint limits", "Maximum angle (degrees)",
+            std::max(lo, s.limited ? s.maxAngle : 180), lo, 360, 1, &ok);
+        if (!ok) return;
+        s.limited = true;
+        s.minAngle = lo;
+        s.maxAngle = hi;
+        commit(before, "Joint limits");
+    });
+    edit->addAction("Clear joint limits", this, [this] {
+        if (selected < 0 || !scene.shapes[selected].limited) return;
+        const auto before = scene;
+        scene.shapes[selected].limited = false;
+        commit(before, "Clear joint limits");
+    });
     edit->addAction("Fill color…", this, [this] {
         if (selected < 0) return;
         const auto c = QColorDialog::getColor(scene.shapes[selected].colorAt(frame), this);

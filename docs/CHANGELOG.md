@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.10.0
+- Joint limits; project format version 7.
 ## 0.9.0
 - Bones; project format version 6. IK assumes bone scale 1.
 ## 0.8.0

@@ -5,6 +5,7 @@
 #include <QPainterPath>
 #include <QPolygonF>
 #include <array>
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <set>
@@ -36,6 +37,9 @@ struct Shape {
     bool group = false;
     bool bone = false;  // joint at pivot, not rendered
     QPointF tip;        // bone end, relative to the joint
+    bool limited = false;  // joint limits, degrees from the rest pose
+    double minAngle = -180, maxAngle = 180;
+    double limit(double degrees) const { return limited ? std::clamp(degrees, minAngle, maxAngle) : degrees; }
     int id = 0, parent = 0;  // 0 = none; a group sits above its children in the list
     QPointF pivot;           // groups rotate and scale around this; X/Y are offsets
     QColor color{90, 160, 230};

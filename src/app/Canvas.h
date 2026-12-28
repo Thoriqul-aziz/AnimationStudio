@@ -208,7 +208,7 @@ protected:
                 const QPointF v = inv.map(now) - s.pivot - QPointF(s.at(aas::X, win.frame), s.at(aas::Y, win.frame));
                 const double deg = (std::atan2(v.y(), v.x()) - std::atan2(s.tip.y(), s.tip.x())) * 180 / M_PI;
                 const double previous = s.at(aas::Rotation, win.frame);
-                s.tracks[aas::Rotation][win.frame] = win.key(deg + 360 * std::round((previous - deg) / 360));
+                s.tracks[aas::Rotation][win.frame] = win.key(s.limit(deg + 360 * std::round((previous - deg) / 360)));
             }
             moved = true;
             return win.refresh();
