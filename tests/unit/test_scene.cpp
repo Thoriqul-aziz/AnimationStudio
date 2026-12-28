@@ -308,9 +308,8 @@ private slots:
             return f.fileName();
         };
         const auto r = importSvg(write("in.svg",
-            R"(<svg xmlns="http://www.w3.org/2000/svg"><g transform="translate(10,20)" fill="#ff0000">
-               <rect x="0" y="0" width="40" height="20"/><path d="m100 100 h50 v50 h-50 z"/>
-               </g><text>hi</text></svg>)"));
+            "<svg><g transform='translate(10,20)' fill='#ff0000'>"
+            "<rect width='40' height='20'/><path d='m100 100 h50 v50 h-50 z'/></g><text>hi</text></svg>"));
         QVERIFY(r);
         QCOMPARE(r.value().shapes.size(), size_t(2));
         QCOMPARE(r.value().shapes[0].color, QColor(Qt::red));
