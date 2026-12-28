@@ -8,5 +8,6 @@
 - [x] P2.1: curve editor (value and Bezier handle dragging)
 - [x] P2.2: bones, FK, two-bone IK, rigid attach
 - [x] P2.4: SVG import/export
+- [x] P2.5: clipping masks (hard edges)
 - [ ] P2.3 (joint limits done): longer IK chains, mesh deformation
 - [ ] P1.6 (freehand, color and Bezier keys, track timeline, groups, Bezier pen done): Bezier paths, groups, color and Bezier keys, track timeline

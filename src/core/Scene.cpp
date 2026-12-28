@@ -69,6 +69,14 @@ QPainterPath Shape::path() const {
     return path;
 }
 
+QPainterPath Shape::outline() const {
+    QPainterPath out = path();
+    if (!stroke.isEmpty()) out.addPolygon(stroke);
+    else if (nodes.empty() && ellipse) out.addEllipse(localRect());
+    else if (nodes.empty()) out.addRect(localRect());
+    return out;
+}
+
 QRectF Shape::localRect() const {
     if (!nodes.empty()) return path().boundingRect().adjusted(-3, -3, 3, 3);
     return {QPointF(-size.width() / 2, -size.height() / 2), size};
@@ -137,6 +145,17 @@ int Scene::depth(int i) const {
     int d = 0;
     while ((i = parentIndex(i)) >= 0) ++d;
     return d;
+}
+bool Scene::isMask(int i) const {
+    const int up = parentIndex(i);
+    return shapes[i].mask && up >= 0 && shapes[up].group;
+}
+std::vector<int> Scene::masksOn(int i) const {
+    std::vector<int> out;
+    for (int up; (up = parentIndex(i)) >= 0; i = up)
+        for (int k = 0; k < int(shapes.size()); ++k)
+            if (k != i && isMask(k) && parentIndex(k) == up) out.push_back(k);
+    return out;
 }
 QTransform Scene::world(int i, int frame) const {
     QTransform t = shapes[i].transform(frame);
@@ -241,8 +260,10 @@ void paint(QPainter& p, const Scene& scene, int frame) {
     p.setRenderHint(QPainter::Antialiasing);
     for (int i = 0; i < int(scene.shapes.size()); ++i) {
         const auto& s = scene.shapes[i];
-        if (s.group || s.bone) continue;
+        if (s.group || s.bone || scene.isMask(i)) continue;
         p.save();
+        for (int k : scene.masksOn(i))  // set before the shape's own transform
+            p.setClipPath(scene.world(k, frame).map(scene.shapes[k].outline()), Qt::IntersectClip);
         p.setTransform(scene.world(i, frame), true);
         p.setOpacity(scene.opacity(i, frame));
         p.setPen(Qt::NoPen);
@@ -299,12 +320,12 @@ Result<bool> save(const Scene& scene, const QString& path) {
         QJsonArray nodes;
         for (const auto& n : s.nodes)
             nodes.append(QJsonArray{n.p.x(), n.p.y(), n.in.x(), n.in.y(), n.out.x(), n.out.y()});
-        shapes.append(QJsonObject{{"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
+        shapes.append(QJsonObject{{"mask", s.mask}, {"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
             {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
             {"h", s.size.height()}, {"tracks", tracks}});
     }
-    const QJsonObject root{{"version", 7}, {"width", scene.width}, {"height", scene.height},
+    const QJsonObject root{{"version", 8}, {"width", scene.width}, {"height", scene.height},
         {"fps", scene.fps}, {"frames", scene.frames}, {"shapes", shapes}};
     QSaveFile file(path);  // atomic: the old file survives a failed write
     const auto data = QJsonDocument(root).toJson();
@@ -323,7 +344,7 @@ Result<Scene> load(const QString& path) {
     sc.fps = root["fps"].toInt();
     sc.frames = root["frames"].toInt();
     const auto in = [](int v, int max) { return v >= 1 && v <= max; };
-    if (!in(root["version"].toInt(), 7) || !in(sc.width, 8192) || !in(sc.height, 8192)
+    if (!in(root["version"].toInt(), 8) || !in(sc.width, 8192) || !in(sc.height, 8192)
         || !in(sc.fps, 240) || !in(sc.frames, 100000))
         return Result<Scene>::fail("Not a supported project");
     for (const auto& v : root["shapes"].toArray()) {
@@ -334,6 +355,7 @@ Result<Scene> load(const QString& path) {
         s.group = o["group"].toBool();
         s.closed = o["closed"].toBool();
         s.bone = o["bone"].toBool();
+        s.mask = o["mask"].toBool();
         s.limited = o["limited"].toBool();
         s.minAngle = o["min"].toDouble(-180);
         s.maxAngle = o["max"].toDouble(180);

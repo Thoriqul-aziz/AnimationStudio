@@ -256,6 +256,14 @@ MainWindow::MainWindow() {
         scene.shapes[selected].limited = false;
         commit(before, "Clear joint limits");
     });
+    edit->addAction("Use as mask (toggle)", QKeySequence("Ctrl+M"), this, [this] {
+        const int up = selected < 0 ? -1 : scene.parentIndex(selected);
+        if (up < 0 || !scene.shapes[up].group || scene.shapes[selected].group || scene.shapes[selected].bone)
+            return statusBar()->showMessage("Select a shape inside a group", 5000);
+        const auto before = scene;
+        scene.shapes[selected].mask = !scene.shapes[selected].mask;
+        commit(before, "Mask");
+    });
     edit->addAction("Fill color…", this, [this] {
         if (selected < 0) return;
         const auto c = QColorDialog::getColor(scene.shapes[selected].colorAt(frame), this);
@@ -324,7 +332,7 @@ void MainWindow::refresh() {
     frame = std::min(frame, scene.frames - 1);
     const QSignalBlocker a(layers), b(slider);
     QStringList names;
-    for (int i = n - 1; i >= 0; --i) names << QString(2 * scene.depth(i), ' ') + scene.shapes[i].name;
+    for (int i = n - 1; i >= 0; --i) names << QString(2 * scene.depth(i), ' ') + scene.shapes[i].name + (scene.isMask(i) ? " (mask)" : "");
     bool same = layers->count() == n;
     for (int r = 0; same && r < n; ++r) same = layers->item(r)->text() == names[r];
     if (!same) { layers->clear(); layers->addItems(names); }  // else keep the multi-selection

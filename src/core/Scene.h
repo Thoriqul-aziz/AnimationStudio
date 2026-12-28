@@ -29,6 +29,8 @@ struct Node { QPointF p, in, out; };  // handles are offsets from p
 struct Shape {
     std::vector<Node> nodes;  // Bezier path when not empty
     bool closed = false;
+    bool mask = false;  // inside a group: clips the other members, not drawn
+    QPainterPath outline() const;  // any shape kind, local coordinates
     QPainterPath path() const;
     QRectF localRect() const;
     bool insertNode(const QPointF& near, double tolerance);  // keeps the curve
@@ -60,6 +62,8 @@ struct Scene {
     std::vector<Shape> shapes;  // bottom to top
     int parentIndex(int i) const;
     int depth(int i) const;
+    bool isMask(int i) const;
+    std::vector<int> masksOn(int i) const;
     QTransform world(int i, int frame) const;
     double opacity(int i, int frame) const;
     QRectF bounds(int i, int frame) const;  // canvas coordinates

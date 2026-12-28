@@ -326,6 +326,43 @@ private slots:
         QCOMPARE(again.value().shapes[1].at(X, 0), sc.shapes[1].at(X, 0));
         QVERIFY(!importSvg(write("bad.svg", "<svg><rect")));
     }
+    void masks() {
+        Scene sc;
+        sc.width = sc.height = 100;
+        Shape art, hole;
+        art.color = Qt::red;
+        art.size = {80, 80};
+        hole.size = {20, 20};
+        art.pivot = hole.pivot = {0, 0};
+        for (Shape* s : {&art, &hole}) {
+            s->tracks[X] = {{0, {50, Interp::Linear}}};
+            s->tracks[Y] = {{0, {50, Interp::Linear}}};
+        }
+        sc.shapes = {art, hole};
+        sc.group({0, 1}, 0);
+        sc.shapes[1].mask = true;
+        const auto pixel = [](const Scene& scene, int x) {
+            QImage image(100, 100, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QPainter p(&image);
+            paint(p, scene, 0);
+            p.end();
+            return image.pixelColor(x, 50);
+        };
+        QCOMPARE(pixel(sc, 50), QColor(Qt::red));
+        QCOMPARE(pixel(sc, 20), QColor(Qt::white));
+        QTemporaryDir dir;
+        QVERIFY(save(sc, dir.filePath("m.animproj")));
+        const auto r = load(dir.filePath("m.animproj"));
+        QVERIFY(r);
+        QCOMPARE(pixel(r.value(), 20), QColor(Qt::white));
+        QVERIFY(exportSvg(sc, 0, dir.filePath("m.svg")));
+        QFile svg(dir.filePath("m.svg"));
+        QVERIFY(svg.open(QIODevice::ReadOnly));
+        QVERIFY(svg.readAll().contains("clip-path"));
+        QVERIFY(sc.ungroup(2));
+        QCOMPARE(pixel(sc, 20), QColor(Qt::red));  // ungrouped mask is inert
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

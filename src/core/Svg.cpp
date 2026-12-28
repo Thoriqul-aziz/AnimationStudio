@@ -216,13 +216,7 @@ Result<bool> exportSvg(const Scene& scene, int frame, const QString& path) {
     xml.writeDefaultNamespace("http://www.w3.org/2000/svg");
     xml.writeAttribute("width", QString::number(scene.width));
     xml.writeAttribute("height", QString::number(scene.height));
-    for (int i = 0; i < int(scene.shapes.size()); ++i) {
-        const auto& s = scene.shapes[i];
-        if (s.group || s.bone) continue;
-        QPainterPath shape = s.path();
-        if (!s.stroke.isEmpty()) shape.addPolygon(s.stroke);
-        else if (s.nodes.empty() && s.ellipse) shape.addEllipse(s.localRect());
-        else if (s.nodes.empty()) shape.addRect(s.localRect());
+    const auto data = [](const QPainterPath& shape) {
         QString d;
         for (int k = 0; k < shape.elementCount(); ++k) {
             const auto e = shape.elementAt(k);
@@ -231,11 +225,28 @@ Result<bool> exportSvg(const Scene& scene, int frame, const QString& path) {
             else if (e.type == QPainterPath::CurveToElement) d += 'C';
             d += QString("%1 %2 ").arg(e.x).arg(e.y);
         }
+        return d.trimmed();
+    };
+    int clips = 0;
+    for (int i = 0; i < int(scene.shapes.size()); ++i) {
+        const auto& s = scene.shapes[i];
+        if (s.group || s.bone || scene.isMask(i)) continue;
+        const auto masks = scene.masksOn(i);
+        for (int k : masks) {  // one nested clip group per mask
+            const QString id = QString("clip%1").arg(++clips);
+            xml.writeStartElement("clipPath");
+            xml.writeAttribute("id", id);
+            xml.writeEmptyElement("path");
+            xml.writeAttribute("d", data(scene.world(k, frame).map(scene.shapes[k].outline())));
+            xml.writeEndElement();
+            xml.writeStartElement("g");
+            xml.writeAttribute("clip-path", "url(#" + id + ")");
+        }
         const bool filled = s.stroke.isEmpty() && (s.nodes.empty() || s.closed);
         const QTransform m = scene.world(i, frame);
         const QColor c = s.colorAt(frame);
         xml.writeEmptyElement("path");
-        xml.writeAttribute("d", d.trimmed());
+        xml.writeAttribute("d", data(s.outline()));
         xml.writeAttribute("transform", QString("matrix(%1 %2 %3 %4 %5 %6)")
             .arg(m.m11()).arg(m.m12()).arg(m.m21()).arg(m.m22()).arg(m.dx()).arg(m.dy()));
         xml.writeAttribute("fill", filled ? c.name() : "none");
@@ -246,6 +257,7 @@ Result<bool> exportSvg(const Scene& scene, int frame, const QString& path) {
             xml.writeAttribute("stroke-linejoin", "round");
         }
         xml.writeAttribute("opacity", QString::number(scene.opacity(i, frame) * c.alphaF()));
+        for (size_t k = 0; k < masks.size(); ++k) xml.writeEndElement();
     }
     xml.writeEndDocument();
     if (!file.commit()) return Result<bool>::fail(file.errorString());
