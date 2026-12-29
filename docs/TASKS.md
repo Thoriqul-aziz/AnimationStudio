@@ -25,6 +25,7 @@
 - [x] P6.1: autosave, crash recovery, backups
 - [x] P6.2: installer
 - [ ] P6.3: icon, file association, manual (verify on Windows)
+- [x] P6.4: plugin system v1 (commands only)
 - [ ] P4.6: Windows check with a real key, AI queue
 - [x] P3.7: batch render of all scenes (pause, history, job selection later)
 - [x] P3.3: MP4 export with audio (current scene; queue later)

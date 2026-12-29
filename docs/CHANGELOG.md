@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.41.0
+- Plugin system: external command plugins with approval, plus an example.
 ## 0.40.2
 - Tests for the audio track, lip-sync and storyboard windows.
 ## 0.40.1

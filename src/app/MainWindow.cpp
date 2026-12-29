@@ -3,6 +3,7 @@
 #include "app/CurveEditor.h"
 #include "app/WaveView.h"
 #include "app/Shortcuts.h"
+#include "app/PluginMenu.h"
 #include "ai/GoogleImage.h"
 #include "core/Characters.h"
 #include "core/LipSync.h"
@@ -558,6 +559,7 @@ MainWindow::MainWindow() {
     skin->setShortcut(QKeySequence("Ctrl+Shift+O"));
     skin->setCheckable(true);
     connect(skin, &QAction::toggled, this, [this](bool on) { onion = on; canvas->update(); });
+    pluginui::fill(*this, menuBar()->addMenu("&Plugins"));
     menuBar()->addMenu("&Help")->addAction("&About", this, [this] {
         QMessageBox::about(this, "About", "AI Animation Studio " + QApplication::applicationVersion());
     });

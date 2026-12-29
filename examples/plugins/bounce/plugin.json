@@ -1,0 +1,3 @@
+{"apiVersion": 1, "name": "Bouncing ball", "version": "1.0", "program": ["python", "bounce.py"],
+ "permissions": ["read-scene", "edit-scene"],
+ "commands": [{"id": "bounce", "title": "Add a bouncing ball"}]}

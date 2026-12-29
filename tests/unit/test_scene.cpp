@@ -1,5 +1,6 @@
 #include "app/Canvas.h"
 #include "app/Shortcuts.h"
+#include "plugins/Plugins.h"
 #include "ai/GoogleImage.h"
 #include "core/Svg.h"
 #include "core/Characters.h"
@@ -1088,6 +1089,43 @@ private slots:
         QCOMPARE(ids.removeDuplicates(), 0);                  // every command has its own name
         QCOMPARE(shortcuts::conflict(defaults), QString());  // no clashing defaults
         QVERIFY(!shortcuts::conflict({QKeySequence("A"), QKeySequence("A")}).isEmpty());
+    }
+    void pluginsRunAndValidate() {
+        const auto read = plugins::read(QString(EXAMPLES_DIR) + "/plugins/bounce");
+        QVERIFY(read);
+        auto p = read.value();
+        Scene sc;
+        sc.shapes = {Shape{}};
+        if (QStandardPaths::findExecutable("python3").isEmpty() && QStandardPaths::findExecutable("python").isEmpty())
+            QSKIP("Python not installed");
+        const auto reply = plugins::run(p, "bounce", sc);
+        QVERIFY2(reply, qPrintable(reply ? QString() : reply.error()));
+        const auto next = plugins::apply(p, sc, reply.value());
+        QVERIFY(next);
+        QCOMPARE(next.value().shapes.size(), size_t(2));
+        QVERIFY(next.value().shapes[1].tracks[Y].size() > 10);
+        const auto bad = QJsonDocument::fromJson("{\"changes\":[{\"op\":\"deleteEverything\"}]}").object();
+        QVERIFY(!plugins::apply(p, sc, bad));
+        sc.shapes[0].locked = true;
+        const auto locked = QJsonDocument::fromJson("{\"changes\":[{\"op\":\"setKeys\",\"shape\":0,"
+            "\"property\":\"x\",\"keys\":[[0,5]]}]}").object();
+        QVERIFY(!plugins::apply(p, sc, locked));
+        p.permissions = {"read-scene"};
+        QVERIFY(!plugins::apply(p, sc, reply.value()));
+
+        QTemporaryDir dir;  // a plugin that never answers is stopped; edits revoke approval
+        const auto write = [&](const char* name, const QByteArray& text) {
+            QFile f(dir.filePath(name));
+            if (f.open(QIODevice::WriteOnly)) f.write(text);
+        };
+        write("plugin.json", "{\"apiVersion\":1,\"name\":\"slow\",\"version\":\"1\",\"program\":"
+              "[\"python\",\"s.py\"],\"commands\":[{\"id\":\"a\",\"title\":\"A\"}]}");
+        write("s.py", "import time\ntime.sleep(20)\n");
+        const auto slow = plugins::read(dir.path()).value();
+        QVERIFY(plugins::run(slow, "a", sc, {}, 300).error().contains("too long"));
+        write("s.py", "print(1)\n");
+        QVERIFY(plugins::read(dir.path()).value().fingerprint != slow.fingerprint);
+        QVERIFY(plugins::run(slow, "a", sc).error().contains("changed"));
     }
     void rejectsBadFile() {
         QTemporaryFile f;
