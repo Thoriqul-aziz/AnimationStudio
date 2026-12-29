@@ -85,12 +85,10 @@ protected:
         if (e->button() != Qt::LeftButton) return;
         if (win.tool == MainWindow::Pen) return finishPen(false);
         if (win.tool == MainWindow::Select && win.selected >= 0 && !win.scene.shapes[win.selected].text.isEmpty()) {
-            bool ok = false;
-            const auto text = QInputDialog::getMultiLineText(&win, "Text", "Edit text",
-                                                             win.scene.shapes[win.selected].text, &ok);
-            if (!ok || text.trimmed().isEmpty()) return;
+            auto edited = win.scene.shapes[win.selected];
+            if (!win.askText(edited)) return;
             const auto old = win.scene;
-            win.scene.shapes[win.selected].text = text;
+            win.scene.shapes[win.selected] = edited;
             dragging = false;
             return win.commit(old, "Edit text");
         }
@@ -157,9 +155,9 @@ protected:
             if (boneMode) { dragging = true; return win.refresh(); }
         }
         if (win.tool == MainWindow::Text) {
-            bool ok = false;
-            const auto text = QInputDialog::getMultiLineText(&win, "Text", "Text to place", {}, &ok);
-            if (ok) win.addText(text, start);
+            aas::Shape chosen;
+            chosen.font = win.font().family();
+            if (win.askText(chosen)) win.addText(chosen.text, start, chosen.font, chosen.textSize);
             return;
         }
         dragging = true;

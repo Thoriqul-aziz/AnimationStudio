@@ -245,11 +245,31 @@ Result<bool> exportSvg(const Scene& scene, int frame, const QString& path) {
         const bool filled = s.filled();
         const QTransform m = scene.skinned(i) ? QTransform() : scene.world(i, frame);
         const QColor c = s.colorAt(frame);
+        QString gradient;
+        if (filled && s.color2.isValid()) {
+            gradient = QString("fill%1").arg(i);
+            const QPainterPath shape = scene.skinned(i) ? scene.canvasPath(i, frame) : s.outline();
+            const QLineF line = s.gradientLine(shape.boundingRect());
+            xml.writeStartElement("linearGradient");
+            xml.writeAttribute("id", gradient);
+            xml.writeAttribute("gradientUnits", "userSpaceOnUse");
+            xml.writeAttribute("x1", QString::number(line.x1()));
+            xml.writeAttribute("y1", QString::number(line.y1()));
+            xml.writeAttribute("x2", QString::number(line.x2()));
+            xml.writeAttribute("y2", QString::number(line.y2()));
+            for (const auto& [offset, stop] : {std::pair("0", c), std::pair("1", s.color2)}) {
+                xml.writeEmptyElement("stop");
+                xml.writeAttribute("offset", offset);
+                xml.writeAttribute("stop-color", stop.name());
+                xml.writeAttribute("stop-opacity", QString::number(stop.alphaF() / std::max(0.001f, c.alphaF())));
+            }
+            xml.writeEndElement();
+        }
         xml.writeEmptyElement("path");
         xml.writeAttribute("d", data(scene.skinned(i) ? scene.canvasPath(i, frame) : s.outline()));
         xml.writeAttribute("transform", QString("matrix(%1 %2 %3 %4 %5 %6)")
             .arg(m.m11()).arg(m.m12()).arg(m.m21()).arg(m.m22()).arg(m.dx()).arg(m.dy()));
-        xml.writeAttribute("fill", filled ? c.name() : "none");
+        xml.writeAttribute("fill", !filled ? "none" : gradient.isEmpty() ? c.name() : "url(#" + gradient + ")");
         xml.writeAttribute("fill-rule", "evenodd");  // keeps the holes in letters
         if (!filled) {
             xml.writeAttribute("stroke", c.name());

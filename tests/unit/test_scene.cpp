@@ -968,6 +968,29 @@ private slots:
         QCOMPARE(r.value().shapes[1].outline(), w.scene.shapes[1].outline());
         w.history.setClean();
     }
+    void gradientFill() {
+        Scene sc;
+        sc.width = sc.height = 100;
+        Shape s;
+        s.color = Qt::red;
+        s.color2 = Qt::blue;
+        s.tracks[X] = s.tracks[Y] = {{0, {50, Interp::Linear}}};
+        sc.shapes = {s};
+        QImage image(100, 100, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter p(&image);
+        paint(p, sc, 0);
+        p.end();
+        QVERIFY(image.pixelColor(50, 3).red() > 220);
+        QVERIFY(image.pixelColor(50, 96).blue() > 220);
+        QTemporaryDir dir;
+        QVERIFY(save(sc, dir.filePath("g.animproj")));
+        QCOMPARE(load(dir.filePath("g.animproj")).value().shapes[0].color2, QColor(Qt::blue));
+        QVERIFY(exportSvg(sc, 0, dir.filePath("g.svg")));
+        QFile svg(dir.filePath("g.svg"));
+        QVERIFY(svg.open(QIODevice::ReadOnly));
+        QVERIFY(svg.readAll().contains("linearGradient"));
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

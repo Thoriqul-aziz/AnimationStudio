@@ -396,6 +396,27 @@ MainWindow::MainWindow() {
         scene.shapes[selected].mask = !scene.shapes[selected].mask;
         commit(before, "Mask");
     });
+    edit->addAction("Gradient fill…", this, [this] {
+        if (selected < 0) return;
+        const auto& s = scene.shapes[selected];
+        const auto second = QColorDialog::getColor(s.color2.isValid() ? s.color2 : QColor(Qt::white), this,
+                                                   "Second color");
+        if (!second.isValid()) return;
+        bool ok = false;
+        const int angle = QInputDialog::getInt(this, "Gradient", "Angle (90 = top to bottom)",
+                                               qRound(s.gradientAngle), -360, 360, 15, &ok);
+        if (!ok) return;
+        const auto before = scene;
+        scene.shapes[selected].color2 = second;
+        scene.shapes[selected].gradientAngle = angle;
+        commit(before, "Gradient");
+    });
+    edit->addAction("Remove gradient", this, [this] {
+        if (selected < 0 || !scene.shapes[selected].color2.isValid()) return;
+        const auto before = scene;
+        scene.shapes[selected].color2 = QColor();
+        commit(before, "Remove gradient");
+    });
     edit->addAction("Fill color…", this, [this] {
         if (selected < 0) return;
         const auto c = QColorDialog::getColor(scene.shapes[selected].colorAt(frame), this);
@@ -629,11 +650,36 @@ void MainWindow::tick() {
     refresh();
 }
 
-void MainWindow::addText(const QString& text, QPointF at) {
+bool MainWindow::askText(aas::Shape& shape) {
+    QDialog dialog(this);
+    dialog.setWindowTitle("Text");
+    auto* form = new QFormLayout(&dialog);
+    auto* words = new QPlainTextEdit(shape.text);
+    auto* family = new QFontComboBox;
+    if (!shape.font.isEmpty()) family->setCurrentFont(QFont(shape.font));
+    auto* size = new QSpinBox;
+    size->setRange(4, 2000);
+    size->setValue(shape.textSize);
+    form->addRow("Words", words);
+    form->addRow("Font", family);
+    form->addRow("Size (pixels)", size);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (!dialog.exec() || words->toPlainText().trimmed().isEmpty()) return false;
+    shape.text = words->toPlainText().left(5000);
+    shape.font = family->currentFont().family();
+    shape.textSize = size->value();
+    return true;
+}
+
+void MainWindow::addText(const QString& text, QPointF at, const QString& family, int size) {
     if (text.trimmed().isEmpty()) return;
     aas::Shape s;
     s.text = text.left(5000);
-    s.font = font().family();
+    s.font = family.isEmpty() ? font().family() : family;
+    s.textSize = size;
     s.color = Qt::black;
     s.name = "Text: " + text.simplified().left(20);
     s.tracks[aas::X][frame] = key(at.x());

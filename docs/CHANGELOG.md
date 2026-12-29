@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.36.0
+- Font and size for text, gradient fills; project format version 18.
 ## 0.35.0
 - Polygon, star and text tools; project format version 17.
 ## 0.34.0

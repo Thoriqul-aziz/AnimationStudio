@@ -32,6 +32,9 @@ std::vector<Node> regularNodes(int points, double radius, double inner = 1);
 struct Shape {
     std::vector<Node> nodes;  // Bezier path when not empty
     bool closed = false;
+    QColor color2;   // valid = linear gradient from the fill color to this one
+    double gradientAngle = 90;  // degrees; 90 runs top to bottom
+    QLineF gradientLine(const QRectF& r) const;
     QString text;    // drawn as filled outlines when not empty
     QString font;
     int textSize = 96;

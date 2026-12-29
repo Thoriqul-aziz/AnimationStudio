@@ -24,7 +24,8 @@ class MainWindow : public QMainWindow {
 public:
     enum Tool { Select, Rectangle, Ellipse, Pencil, Pen, Bone, Polygon, Star, Text };
     int polygonSides = 6, starPoints = 5;
-    void addText(const QString& text, QPointF at);
+    void addText(const QString& text, QPointF at, const QString& family = {}, int size = 96);
+    bool askText(aas::Shape& shape);  // dialog for words, font and size
     MainWindow();
     // State shared with the canvas.
     aas::Scene scene;

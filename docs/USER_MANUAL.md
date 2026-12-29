@@ -2,7 +2,8 @@
 
 ## Draw and animate
 Choose Select, Rectangle, Ellipse, Pencil, Pen, Bone, Polygon, Star or Text.
-Double-click selected text to edit it. Move the timeline to another frame, then move a shape:
+Double-click selected text to edit its words, font and size.
+Edit > Gradient fill blends the fill color into a second color. Move the timeline to another frame, then move a shape:
 that creates a keyframe. Properties sets exact values and easing; Curves edits them as a graph.
 Mouse wheel zooms, middle-drag pans. Drag diamonds in the timeline to retime.
 Pen: click for corners, drag for curves, Enter to finish, click the first point to close.
