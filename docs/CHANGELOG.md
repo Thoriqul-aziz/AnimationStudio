@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.40.2
+- Tests for the audio track, lip-sync and storyboard windows.
 ## 0.40.1
 - Fixed: OK in the shortcuts window removed alternate keys. Safer rename on double-click.
 - Added tests that drive some dialogs.
