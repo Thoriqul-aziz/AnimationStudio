@@ -10,6 +10,8 @@ Pen: click for corners, drag for curves, Enter to finish, click the first point 
 
 Edit > Scene settings sets size, frame rate and length. Edit > Preferences sets theme and autosave.
 
+Edit > Keyboard shortcuts changes any command's keys. See TROUBLESHOOTING.md for common problems.
+
 ## Organise
 Ctrl+] and Ctrl+[ move a layer forward or back. Edit > Blend mode changes how a shape mixes with what is below.
 Ctrl+H hides a layer, Ctrl+L locks it, F2 renames it. Ctrl+Shift+O shows onion skin (red before, green after).

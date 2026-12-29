@@ -1,7 +1,7 @@
 # Windows installer (NSIS) and portable ZIP, with the Qt and MSVC runtime files.
 include(GNUInstallDirs)
 install(TARGETS AIAnimationStudio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES packaging/NOTICES.txt docs/USER_MANUAL.md DESTINATION .)
+install(FILES packaging/NOTICES.txt docs/USER_MANUAL.md docs/TROUBLESHOOTING.md DESTINATION .)
 if(WIN32)
   set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
   include(InstallRequiredSystemLibraries)

@@ -1,4 +1,5 @@
 #include "app/Canvas.h"
+#include "app/Shortcuts.h"
 #include "ai/GoogleImage.h"
 #include "core/Svg.h"
 #include "core/Characters.h"
@@ -1071,6 +1072,22 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(save(mix, dir.filePath("b.animproj")));
         QCOMPARE(load(dir.filePath("b.animproj")).value().shapes[1].blend, Blend::Multiply);
+    }
+    void customShortcuts() {
+        QSettings().setValue("shortcuts/Duplicate", "Ctrl+Alt+D");
+        MainWindow w;
+        QSettings().remove("shortcuts/Duplicate");
+        QList<QKeySequence> defaults;
+        QStringList ids;
+        for (auto* a : shortcuts::commands(w)) {
+            ids << shortcuts::id(a);
+            defaults << QKeySequence(a->property("defaultKey").toString(), QKeySequence::PortableText);
+            if (shortcuts::id(a) == "Duplicate") QCOMPARE(a->shortcut(), QKeySequence("Ctrl+Alt+D"));
+        }
+        QVERIFY(ids.contains("Duplicate") && ids.contains("Undo") && ids.contains("Rectangle"));
+        QCOMPARE(ids.removeDuplicates(), 0);                  // every command has its own name
+        QCOMPARE(shortcuts::conflict(defaults), QString());  // no clashing defaults
+        QVERIFY(!shortcuts::conflict({QKeySequence("A"), QKeySequence("A")}).isEmpty());
     }
     void rejectsBadFile() {
         QTemporaryFile f;

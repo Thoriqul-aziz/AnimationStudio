@@ -2,6 +2,7 @@
 #include "app/TrackView.h"
 #include "app/CurveEditor.h"
 #include "app/WaveView.h"
+#include "app/Shortcuts.h"
 #include "ai/GoogleImage.h"
 #include "core/Characters.h"
 #include "core/LipSync.h"
@@ -377,6 +378,8 @@ MainWindow::MainWindow() {
     undo->setShortcut(QKeySequence::Undo);
     auto* redo = history.createRedoAction(this);
     redo->setShortcut(QKeySequence::Redo);
+    undo->setObjectName("Undo");  // their text changes with each edit
+    redo->setObjectName("Redo");
     edit->addActions({undo, redo});
     edit->addAction("Show or hide layer", QKeySequence("Ctrl+H"), this, &MainWindow::toggleHidden);
     edit->addAction("Lock or unlock layer", QKeySequence("Ctrl+L"), this, &MainWindow::toggleLocked);
@@ -523,6 +526,7 @@ MainWindow::MainWindow() {
         commit(before, "Color");
     });
     edit->addAction("Scene settings…", this, [this] { showSceneSettings(); });
+    edit->addAction("Keyboard shortcuts…", this, [this] { shortcuts::edit(*this); });
     edit->addAction("Preferences…", this, [this] { showPreferences(); });
 
     auto* bar = addToolBar("Tools");
@@ -563,6 +567,7 @@ MainWindow::MainWindow() {
         QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/recovery");
     connect(&autosaveTimer, &QTimer::timeout, this, &MainWindow::autosave);
     autosaveTimer.start(std::clamp(QSettings().value("autosaveMinutes", 1).toInt(), 1, 30) * 60000);
+    shortcuts::load(*this);
     restoreGeometry(QSettings().value("window/geometry").toByteArray());
     restoreState(QSettings().value("window/state").toByteArray());
     refresh();
