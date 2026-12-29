@@ -29,6 +29,8 @@ struct Node { QPointF p, in, out; };  // handles are offsets from p
 // Closed polygon around the origin; inner < 1 makes a star with `points` tips.
 std::vector<Node> regularNodes(int points, double radius, double inner = 1);
 
+enum class Blend { Normal, Multiply, Screen, Overlay, Darken, Lighten, Add };
+
 struct Shape {
     std::vector<Node> nodes;  // Bezier path when not empty
     bool closed = false;
@@ -43,6 +45,7 @@ struct Shape {
     std::vector<int> skin;  // bone ids that bend this shape
     bool filled() const { return stroke.isEmpty() && (nodes.empty() || closed); }
     bool hidden = false, locked = false;  // both also apply to everything inside
+    Blend blend = Blend::Normal;  // per shape; groups do not pass it on
     bool mask = false;  // inside a group: clips the other members, not drawn
     QPainterPath outline() const;  // any shape kind, local coordinates
     QPainterPath path() const;
@@ -112,6 +115,8 @@ struct Scene {
     // Two-bone IK: rotations for the parent bone and this bone so its tip reaches target.
     std::pair<double, double> ik(int i, QPointF target, int frame) const;
     void remove(int i);
+    // One step forward (+1) or back (-1) among its siblings; returns the new index, or i.
+    int reorder(int i, int step);
     std::vector<int> subtree(int i) const;  // i and everything under it, in draw order
     // Adds copies at list position `at` with fresh ids; returns the copied root's index.
     int insert(std::vector<Shape> parts, int at);   // a group takes its children with it

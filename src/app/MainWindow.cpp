@@ -380,6 +380,20 @@ MainWindow::MainWindow() {
     edit->addActions({undo, redo});
     edit->addAction("Show or hide layer", QKeySequence("Ctrl+H"), this, &MainWindow::toggleHidden);
     edit->addAction("Lock or unlock layer", QKeySequence("Ctrl+L"), this, &MainWindow::toggleLocked);
+    edit->addAction("Bring forward", QKeySequence("Ctrl+]"), this, [this] { moveLayer(1); });
+    edit->addAction("Send backward", QKeySequence("Ctrl+["), this, [this] { moveLayer(-1); });
+    edit->addAction("Blend mode…", this, [this] {
+        if (selected < 0 || !scene.editable(selected) || scene.shapes[selected].group || scene.shapes[selected].bone)
+            return statusBar()->showMessage("Select an unlocked shape", 5000);
+        const QStringList names{"Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten", "Add"};
+        bool ok = false;
+        const auto chosen = QInputDialog::getItem(this, "Blend mode", "Mode", names,
+                                                  int(scene.shapes[selected].blend), false, &ok);
+        if (!ok) return;
+        const auto before = scene;
+        scene.shapes[selected].blend = aas::Blend(names.indexOf(chosen));
+        commit(before, "Blend mode");
+    });
     edit->addAction("Rename layer…", QKeySequence(Qt::Key_F2), this, &MainWindow::renameLayer);
     connect(layers, &QListWidget::itemDoubleClicked, this, [this] { renameLayer(); });
     edit->addAction("Cut", QKeySequence::Cut, this, &MainWindow::cut);
@@ -784,6 +798,14 @@ void MainWindow::toggleLocked() {
     const auto before = scene;
     scene.shapes[selected].locked = !scene.shapes[selected].locked;
     commit(before, "Lock or unlock");
+}
+
+void MainWindow::moveLayer(int step) {
+    if (selected < 0 || !scene.editable(selected)) return;
+    const auto before = scene;
+    const int previous = selected;
+    selected = scene.reorder(selected, step);
+    if (selected != previous) commit(before, "Reorder");
 }
 
 void MainWindow::renameLayer() {

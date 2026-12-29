@@ -31,6 +31,7 @@ public:
     void toggleHidden();
     void toggleLocked();
     void renameLayer();
+    void moveLayer(int step);
     void addText(const QString& text, QPointF at, const QString& family = {}, int size = 96);
     bool askText(aas::Shape& shape);  // dialog for words, font and size
     MainWindow();

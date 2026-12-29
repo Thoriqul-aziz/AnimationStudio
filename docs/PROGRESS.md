@@ -51,6 +51,8 @@ Themes, preferences, scene settings (0.37.0): logic tested on Linux; windows and
 
 Onion skin, hide, lock, rename (0.38.0): tested on Linux except rename and menus.
 
+Reorder and blend modes (0.39.0): tested on Linux; menu commands not tested.
+
 ## Windows check (reported by the project owner, 0.33.0)
 Verified: build, installer, launch, animate, save/reopen, audio playback, MP4 export.
 Not yet reported: AI features and key storage, and everything not listed here.

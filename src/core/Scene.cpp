@@ -348,6 +348,29 @@ std::vector<int> Scene::subtree(int i) const {
             if (up == i) { out.push_back(j); break; }
     return out;
 }
+int Scene::reorder(int i, int step) {
+    const int parent = parentIndex(i);
+    int neighbour = -1;
+    for (int j = i + step; j >= 0 && j < int(shapes.size()); j += step)
+        if (parentIndex(j) == parent) { neighbour = j; break; }
+    if (neighbour < 0) return i;
+    const auto mine = subtree(i), other = subtree(neighbour);
+    std::vector<Shape> moved, rest;
+    int at = 0, root = 0;
+    for (int j = 0; j < int(shapes.size()); ++j) {
+        if (std::find(mine.begin(), mine.end(), j) != mine.end()) {
+            if (j == i) root = int(moved.size());
+            moved.push_back(shapes[j]);
+        } else {
+            rest.push_back(shapes[j]);
+            if (step > 0 && j == other.back()) at = int(rest.size());
+            if (step < 0 && j == other.front()) at = int(rest.size()) - 1;
+        }
+    }
+    rest.insert(rest.begin() + at, moved.begin(), moved.end());
+    shapes = std::move(rest);
+    return at + root;
+}
 int Scene::insert(std::vector<Shape> parts, int at) {
     if (parts.empty()) return -1;
     int next = 1;
@@ -432,6 +455,10 @@ void paint(QPainter& p, const Scene& scene, int frame) {
         const QTransform world = scene.skinned(i) ? QTransform() : scene.world(i, frame);
         const QPainterPath shape = scene.skinned(i) ? scene.canvasPath(i, frame) : s.outline();
         p.setOpacity(scene.opacity(i, frame));
+        constexpr QPainter::CompositionMode modes[]{QPainter::CompositionMode_SourceOver,
+            QPainter::CompositionMode_Multiply, QPainter::CompositionMode_Screen, QPainter::CompositionMode_Overlay,
+            QPainter::CompositionMode_Darken, QPainter::CompositionMode_Lighten, QPainter::CompositionMode_Plus};
+        p.setCompositionMode(modes[int(s.blend)]);
         if (soft <= 0 && shadow <= 0) {
             p.setTransform(world, true);
             drawShape(p, s, frame, shape);
@@ -505,7 +532,7 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
         QJsonArray nodes;
         for (const auto& n : s.nodes)
             nodes.append(QJsonArray{n.p.x(), n.p.y(), n.in.x(), n.in.y(), n.out.x(), n.out.y()});
-        shapes.append(QJsonObject{{"hidden", s.hidden}, {"locked", s.locked}, {"color2", s.color2.isValid() ? s.color2.name(QColor::HexArgb) : QString()},
+        shapes.append(QJsonObject{{"blend", int(s.blend)}, {"hidden", s.hidden}, {"locked", s.locked}, {"color2", s.color2.isValid() ? s.color2.name(QColor::HexArgb) : QString()},
             {"angle", s.gradientAngle}, {"text", s.text}, {"font", s.font}, {"textSize", s.textSize}, {"image", s.image.isEmpty() ? QString() : folder.relativeFilePath(s.image)}, {"skin", skin}, {"mask", s.mask}, {"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
             {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
@@ -544,6 +571,7 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
         s.text = o["text"].toString().left(5000);
         s.font = o["font"].toString();
         s.textSize = o["textSize"].toInt(96);
+        s.blend = Blend(std::clamp(o["blend"].toInt(), 0, int(Blend::Add)));
         s.hidden = o["hidden"].toBool();
         s.locked = o["locked"].toBool();
         s.mask = o["mask"].toBool();
@@ -592,7 +620,7 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
-    const auto data = QJsonDocument(QJsonObject{{"version", 19}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 20}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -605,7 +633,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 19) return Out::fail("Not a supported project");
+    if (version < 1 || version > 20) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");

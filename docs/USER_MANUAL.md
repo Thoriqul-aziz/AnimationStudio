@@ -11,6 +11,7 @@ Pen: click for corners, drag for curves, Enter to finish, click the first point 
 Edit > Scene settings sets size, frame rate and length. Edit > Preferences sets theme and autosave.
 
 ## Organise
+Ctrl+] and Ctrl+[ move a layer forward or back. Edit > Blend mode changes how a shape mixes with what is below.
 Ctrl+H hides a layer, Ctrl+L locks it, F2 renames it. Ctrl+Shift+O shows onion skin (red before, green after).
 Ctrl+G group, Ctrl+Shift+G ungroup, Ctrl+M mask (inside a group), Ctrl+D duplicate.
 The Scenes panel holds several shots in one project.

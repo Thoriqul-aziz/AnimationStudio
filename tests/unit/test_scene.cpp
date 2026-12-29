@@ -1033,6 +1033,45 @@ private slots:
         QVERIFY(r.value().shapes[0].hidden && r.value().shapes[0].locked);
         w.history.setClean();
     }
+    void reorderAndBlend() {
+        Scene sc;
+        for (const char* name : {"a", "b", "c"}) {
+            Shape s;
+            s.name = name;
+            sc.shapes.push_back(s);
+        }
+        sc.group({0, 1}, 0);  // a, b, group, c
+        const auto names = [&] {
+            QStringList out;
+            for (const auto& s : sc.shapes) out << s.name;
+            return out.join(',');
+        };
+        QCOMPARE(sc.reorder(2, 1), 3);  // the group moves with its children
+        QCOMPARE(names(), QString("c,a,b,Group 1"));
+        QCOMPARE(sc.reorder(3, -1), 2);
+        QCOMPARE(names(), QString("a,b,Group 1,c"));
+        QCOMPARE(sc.reorder(0, -1), 0);  // already at the back
+        QCOMPARE(sc.reorder(0, 1), 1);   // inside the group
+        QCOMPARE(sc.parentIndex(1), 2);
+
+        Scene mix;
+        mix.width = mix.height = 20;
+        Shape under, over;
+        under.color = QColor(200, 100, 0);
+        over.color = QColor(128, 128, 128);
+        over.blend = Blend::Multiply;
+        under.tracks[X] = under.tracks[Y] = over.tracks[X] = over.tracks[Y] = {{0, {10, Interp::Linear}}};
+        mix.shapes = {under, over};
+        QImage image(20, 20, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter p(&image);
+        paint(p, mix, 0);
+        p.end();
+        QVERIFY(std::abs(image.pixelColor(10, 10).red() - 100) <= 2);
+        QTemporaryDir dir;
+        QVERIFY(save(mix, dir.filePath("b.animproj")));
+        QCOMPARE(load(dir.filePath("b.animproj")).value().shapes[1].blend, Blend::Multiply);
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

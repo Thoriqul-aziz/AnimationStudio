@@ -270,6 +270,10 @@ Result<bool> exportSvg(const Scene& scene, int frame, const QString& path) {
         xml.writeAttribute("transform", QString("matrix(%1 %2 %3 %4 %5 %6)")
             .arg(m.m11()).arg(m.m12()).arg(m.m21()).arg(m.m22()).arg(m.dx()).arg(m.dy()));
         xml.writeAttribute("fill", !filled ? "none" : gradient.isEmpty() ? c.name() : "url(#" + gradient + ")");
+        if (s.blend != Blend::Normal) {
+            const char* names[]{"normal", "multiply", "screen", "overlay", "darken", "lighten", "plus-lighter"};
+            xml.writeAttribute("style", QString("mix-blend-mode:") + names[int(s.blend)]);
+        }
         xml.writeAttribute("fill-rule", "evenodd");  // keeps the holes in letters
         if (!filled) {
             xml.writeAttribute("stroke", c.name());
