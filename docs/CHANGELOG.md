@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.34.0
+- App icon, .animproj association, user manual.
 ## 0.33.0
 - Installer and portable ZIP packaging; opens a project given on the command line.
 ## 0.32.0

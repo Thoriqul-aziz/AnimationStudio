@@ -42,3 +42,7 @@
 | Logging with secret redaction | Tested on Linux |
 | Windows build, CI | Written, never run |
 | Everything else | Planned |
+
+## Windows check (reported by the project owner, 0.33.0)
+Verified: build, installer, launch, animate, save/reopen, audio playback, MP4 export.
+Not yet reported: AI features and key storage, and everything not listed here.

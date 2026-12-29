@@ -1,0 +1,28 @@
+# AI Animation Studio: user manual
+
+## Draw and animate
+Choose Select, Rectangle, Ellipse, Pencil, Pen or Bone. Move the timeline to another frame, then move a shape:
+that creates a keyframe. Properties sets exact values and easing; Curves edits them as a graph.
+Mouse wheel zooms, middle-drag pans. Drag diamonds in the timeline to retime.
+Pen: click for corners, drag for curves, Enter to finish, click the first point to close.
+
+## Organise
+Ctrl+G group, Ctrl+Shift+G ungroup, Ctrl+M mask (inside a group), Ctrl+D duplicate.
+The Scenes panel holds several shots in one project.
+
+## Rig
+Draw bones; start on a selected bone's tip to add a child. Select bones and artwork in Layers:
+Ctrl+B attaches rigidly, Ctrl+Shift+B bends paths. Drag a bone to rotate it, or a child's tip for IK.
+
+## Audio and export
+File > Import audio (WAV). Drag a waveform to move it; right-click for volume, trim and fades.
+MP4 export needs FFmpeg installed separately. PNG sequence and SVG frame export need nothing extra.
+
+## AI Studio
+Enter your Google API key first; requests may be charged. Images, voice and storyboard are under AI Studio.
+Lip-sync: group mouth shapes. Loudness method: closed at the bottom, widest at the top.
+Rhubarb method: name them A, B, C, D (E, F, G, H, X optional).
+
+## If something goes wrong
+Changes are autosaved every minute and offered back after a crash. Each save keeps .bak1 to .bak3.
+The log is studio.log in %LOCALAPPDATA%\AIAnimationStudio\AIAnimationStudio.
