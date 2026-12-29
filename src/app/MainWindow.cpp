@@ -398,7 +398,7 @@ MainWindow::MainWindow() {
         commit(before, "Blend mode");
     });
     edit->addAction("Rename layer…", QKeySequence(Qt::Key_F2), this, &MainWindow::renameLayer);
-    connect(layers, &QListWidget::itemDoubleClicked, this, [this] { renameLayer(); });
+    connect(layers, &QListWidget::itemDoubleClicked, this, [this] { renameLayer(); }, Qt::QueuedConnection);
     edit->addAction("Cut", QKeySequence::Cut, this, &MainWindow::cut);
     edit->addAction("Copy", QKeySequence::Copy, this, &MainWindow::copy);
     edit->addAction("Paste", QKeySequence::Paste, this, &MainWindow::paste);

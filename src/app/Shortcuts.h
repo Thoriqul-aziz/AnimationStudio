@@ -78,7 +78,7 @@ inline void edit(QMainWindow& window) {
     QSettings settings;
     for (int i = 0; i < actions.size(); ++i) {
         const auto key = editors[i]->keySequence();
-        actions[i]->setShortcut(key);
+        if (key != actions[i]->shortcut()) actions[i]->setShortcut(key);  // keeps alternate keys
         const auto text = key.toString(QKeySequence::PortableText);
         if (text == actions[i]->property("defaultKey").toString()) settings.remove("shortcuts/" + id(actions[i]));
         else settings.setValue("shortcuts/" + id(actions[i]), text);
