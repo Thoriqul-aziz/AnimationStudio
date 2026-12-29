@@ -417,11 +417,18 @@ MainWindow::MainWindow() {
     auto* bar = addToolBar("Tools");
     bar->setObjectName("Tools");
     auto* group = new QActionGroup(this);
-    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil", "Pen", "Bone"};
-    for (int i = 0; i < 6; ++i) {
+    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil", "Pen", "Bone", "Polygon", "Star", "Text"};
+    for (int i = 0; i < 9; ++i) {
         auto* a = group->addAction(bar->addAction(tools[i], this, [this, i] {
             canvas->finishPen(false);
             tool = Tool(i);
+            bool ok = false;
+            if (tool == Polygon || tool == Star) {
+                int& count = tool == Star ? starPoints : polygonSides;
+                const int chosen = QInputDialog::getInt(this, "Shape", tool == Star ? "Star points" : "Sides",
+                                                        count, 3, 50, 1, &ok);
+                if (ok) count = chosen;
+            }
             canvas->update();
         }));
         a->setCheckable(true);
@@ -620,6 +627,21 @@ void MainWindow::tick() {
     } else
         frame = next;
     refresh();
+}
+
+void MainWindow::addText(const QString& text, QPointF at) {
+    if (text.trimmed().isEmpty()) return;
+    aas::Shape s;
+    s.text = text.left(5000);
+    s.font = font().family();
+    s.color = Qt::black;
+    s.name = "Text: " + text.simplified().left(20);
+    s.tracks[aas::X][frame] = key(at.x());
+    s.tracks[aas::Y][frame] = key(at.y());
+    const auto before = scene;
+    scene.shapes.push_back(s);
+    selected = int(scene.shapes.size()) - 1;
+    commit(before, "Add text");
 }
 
 void MainWindow::refresh() {

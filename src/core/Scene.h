@@ -26,9 +26,15 @@ using Track = std::map<int, Key>;
 
 struct Node { QPointF p, in, out; };  // handles are offsets from p
 
+// Closed polygon around the origin; inner < 1 makes a star with `points` tips.
+std::vector<Node> regularNodes(int points, double radius, double inner = 1);
+
 struct Shape {
     std::vector<Node> nodes;  // Bezier path when not empty
     bool closed = false;
+    QString text;    // drawn as filled outlines when not empty
+    QString font;
+    int textSize = 96;
     QString image;   // absolute path of a bitmap; drawn in the shape rectangle
     QImage pixels;   // loaded copy, null if the file is missing
     std::vector<int> skin;  // bone ids that bend this shape

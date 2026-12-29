@@ -73,7 +73,26 @@ QPainterPath Shape::path() const {
     return path;
 }
 
+std::vector<Node> regularNodes(int points, double radius, double inner) {
+    std::vector<Node> out;
+    const int count = inner < 1 ? points * 2 : points;
+    for (int i = 0; i < count; ++i) {
+        const double angle = 2 * M_PI * i / count - M_PI / 2;  // first point on top
+        const double r = i % 2 && inner < 1 ? radius * inner : radius;
+        out.push_back({{r * std::cos(angle), r * std::sin(angle)}, {}, {}});
+    }
+    return out;
+}
+
 QPainterPath Shape::outline() const {
+    if (!text.isEmpty()) {
+        QFont f(font);
+        f.setPixelSize(std::clamp(textSize, 4, 2000));
+        QPainterPath glyphs;
+        const auto lines = text.split('\n');
+        for (int i = 0; i < lines.size(); ++i) glyphs.addText(0, i * f.pixelSize() * 1.2, f, lines[i]);
+        return glyphs.translated(-glyphs.boundingRect().center());
+    }
     QPainterPath out = path();
     if (!stroke.isEmpty()) out.addPolygon(stroke);
     else if (nodes.empty() && ellipse) out.addEllipse(localRect());
@@ -82,6 +101,7 @@ QPainterPath Shape::outline() const {
 }
 
 QRectF Shape::localRect() const {
+    if (!text.isEmpty()) return outline().boundingRect();
     if (!nodes.empty()) return path().boundingRect().adjusted(-3, -3, 3, 3);
     return {QPointF(-size.width() / 2, -size.height() / 2), size};
 }
@@ -461,7 +481,7 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
         QJsonArray nodes;
         for (const auto& n : s.nodes)
             nodes.append(QJsonArray{n.p.x(), n.p.y(), n.in.x(), n.in.y(), n.out.x(), n.out.y()});
-        shapes.append(QJsonObject{{"image", s.image.isEmpty() ? QString() : folder.relativeFilePath(s.image)}, {"skin", skin}, {"mask", s.mask}, {"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
+        shapes.append(QJsonObject{{"text", s.text}, {"font", s.font}, {"textSize", s.textSize}, {"image", s.image.isEmpty() ? QString() : folder.relativeFilePath(s.image)}, {"skin", skin}, {"mask", s.mask}, {"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
             {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
             {"h", s.size.height()}, {"tracks", tracks}});
@@ -494,6 +514,9 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
         s.group = o["group"].toBool();
         s.closed = o["closed"].toBool();
         s.bone = o["bone"].toBool();
+        s.text = o["text"].toString().left(5000);
+        s.font = o["font"].toString();
+        s.textSize = o["textSize"].toInt(96);
         s.mask = o["mask"].toBool();
         s.image = o["image"].toString();  // resolved by loadProject
         for (const auto& id : o["skin"].toArray()) s.skin.push_back(id.toInt());
@@ -540,7 +563,7 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
-    const auto data = QJsonDocument(QJsonObject{{"version", 16}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 17}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -553,7 +576,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 16) return Out::fail("Not a supported project");
+    if (version < 1 || version > 17) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");

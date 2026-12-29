@@ -944,6 +944,30 @@ private slots:
         QCOMPARE(load(path + ".bak3").value().frames, 2);
         QVERIFY(!QFile::exists(path + ".bak4"));
     }
+    void polygonStarText() {
+        QCOMPARE(regularNodes(6, 10).size(), size_t(6));
+        QCOMPARE(regularNodes(5, 10, 0.45).size(), size_t(10));
+        MainWindow w;
+        w.show();
+        auto* c = static_cast<Canvas*>(w.centralWidget());
+        w.tool = MainWindow::Star;
+        const QPoint a = c->view().map(QPoint(300, 300)), b = c->view().map(QPoint(400, 300));
+        QTest::mousePress(c, Qt::LeftButton, {}, a);
+        QMouseEvent move(QEvent::MouseMove, b, c->mapToGlobal(b), Qt::NoButton, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(c, &move);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, b);
+        QCOMPARE(w.scene.shapes[0].nodes.size(), size_t(10));
+        QVERIFY(std::abs(w.scene.shapes[0].at(X, 0) - 300) < 5);
+        w.addText("Halo", {600, 300});
+        QVERIFY(w.scene.shapes[1].localRect().width() > 50);
+        QTemporaryDir dir;
+        QVERIFY(save(w.scene, dir.filePath("t.animproj")));
+        const auto r = load(dir.filePath("t.animproj"));
+        QVERIFY(r);
+        QCOMPARE(r.value().shapes[1].text, QString("Halo"));
+        QCOMPARE(r.value().shapes[1].outline(), w.scene.shapes[1].outline());
+        w.history.setClean();
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

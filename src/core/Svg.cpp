@@ -250,6 +250,7 @@ Result<bool> exportSvg(const Scene& scene, int frame, const QString& path) {
         xml.writeAttribute("transform", QString("matrix(%1 %2 %3 %4 %5 %6)")
             .arg(m.m11()).arg(m.m12()).arg(m.m21()).arg(m.m22()).arg(m.dx()).arg(m.dy()));
         xml.writeAttribute("fill", filled ? c.name() : "none");
+        xml.writeAttribute("fill-rule", "evenodd");  // keeps the holes in letters
         if (!filled) {
             xml.writeAttribute("stroke", c.name());
             xml.writeAttribute("stroke-width", "6");

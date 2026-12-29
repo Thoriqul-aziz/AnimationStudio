@@ -1,6 +1,7 @@
 #pragma once
 #include "app/MainWindow.h"
 #include <QMouseEvent>
+#include <QInputDialog>
 #include <QWidget>
 #include <QtMath>
 #include <cmath>
@@ -83,6 +84,16 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent* e) override {
         if (e->button() != Qt::LeftButton) return;
         if (win.tool == MainWindow::Pen) return finishPen(false);
+        if (win.tool == MainWindow::Select && win.selected >= 0 && !win.scene.shapes[win.selected].text.isEmpty()) {
+            bool ok = false;
+            const auto text = QInputDialog::getMultiLineText(&win, "Text", "Edit text",
+                                                             win.scene.shapes[win.selected].text, &ok);
+            if (!ok || text.trimmed().isEmpty()) return;
+            const auto old = win.scene;
+            win.scene.shapes[win.selected].text = text;
+            dragging = false;
+            return win.commit(old, "Edit text");
+        }
         if (win.tool != MainWindow::Select || !path()) return;
         const auto old = win.scene;
         auto& s = *path();
@@ -145,6 +156,12 @@ protected:
             }
             if (boneMode) { dragging = true; return win.refresh(); }
         }
+        if (win.tool == MainWindow::Text) {
+            bool ok = false;
+            const auto text = QInputDialog::getMultiLineText(&win, "Text", "Text to place", {}, &ok);
+            if (ok) win.addText(text, start);
+            return;
+        }
         dragging = true;
         std::tie(editNode, editPart) = win.tool == MainWindow::Select ? hit(e->position()) : std::pair(-1, 0);
         if (editNode >= 0) return;
@@ -167,7 +184,8 @@ protected:
         } else {
             aas::Shape s;
             s.ellipse = win.tool == MainWindow::Ellipse;
-            s.name = QString(win.tool == MainWindow::Pencil ? "Stroke %1" : s.ellipse ? "Ellipse %1" : "Rectangle %1").arg(shapes.size() + 1);
+            s.name = QString(win.tool == MainWindow::Polygon ? "Polygon %1" : win.tool == MainWindow::Star ? "Star %1"
+                : win.tool == MainWindow::Pencil ? "Stroke %1" : s.ellipse ? "Ellipse %1" : "Rectangle %1").arg(shapes.size() + 1);
             s.size = {0, 0};
             raw = QPolygonF{start};
             shapes.push_back(s);
@@ -219,7 +237,14 @@ protected:
         const int up = win.scene.parentIndex(win.selected);
         const QTransform inv = up < 0 ? QTransform() : win.scene.world(up, win.frame).inverted();
         QPointF centre = origin + inv.map(now) - inv.map(start);
-        if (win.tool == MainWindow::Pencil) {
+        if (win.tool == MainWindow::Polygon || win.tool == MainWindow::Star) {
+            const double radius = QLineF(start, now).length();
+            const bool star = win.tool == MainWindow::Star;
+            s.nodes = aas::regularNodes(star ? win.starPoints : win.polygonSides, radius, star ? 0.45 : 1);
+            s.closed = true;
+            s.size = {2 * radius, 2 * radius};
+            centre = start;
+        } else if (win.tool == MainWindow::Pencil) {
             raw << now;
             const QRectF r = raw.boundingRect();
             centre = r.center();

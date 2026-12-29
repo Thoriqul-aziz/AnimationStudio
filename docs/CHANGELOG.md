@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.35.0
+- Polygon, star and text tools; project format version 17.
 ## 0.34.0
 - App icon, .animproj association, user manual.
 ## 0.33.0

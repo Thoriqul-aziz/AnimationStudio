@@ -43,6 +43,8 @@
 | Windows build, CI | Written, never run |
 | Everything else | Planned |
 
+Polygon, star, text tools (0.35.0): tested on Linux except the text and count dialogs.
+
 ## Windows check (reported by the project owner, 0.33.0)
 Verified: build, installer, launch, animate, save/reopen, audio playback, MP4 export.
 Not yet reported: AI features and key storage, and everything not listed here.

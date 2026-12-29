@@ -22,7 +22,9 @@ class WaveView;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    enum Tool { Select, Rectangle, Ellipse, Pencil, Pen, Bone };
+    enum Tool { Select, Rectangle, Ellipse, Pencil, Pen, Bone, Polygon, Star, Text };
+    int polygonSides = 6, starPoints = 5;
+    void addText(const QString& text, QPointF at);
     MainWindow();
     // State shared with the canvas.
     aas::Scene scene;
