@@ -19,6 +19,8 @@ class QSlider;
 class TrackView;
 class WaveView;
 
+void applyTheme(bool light);
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
@@ -49,6 +51,7 @@ public:
     bool openFile(const QString& path);
     void autosave();
     void offerRecovery();  // call once after startup
+    void setSceneSettings(int width, int height, int fps, int frames);
 protected:
     void closeEvent(QCloseEvent* event) override;
 private:
@@ -62,6 +65,8 @@ private:
     void renderAll();
     bool addImage(const QImage& image, const QString& name);  // needs a saved project
     void generateImage();
+    void showPreferences();
+    void showSceneSettings();
     void editCharacter();
     void generateSpeech();
     void openStoryboard();

@@ -23,7 +23,11 @@ protected:
         for (int row = 0; row < n; ++row) {
             const int i = n - 1 - row, y = row * kRow;
             const auto& s = win.scene.shapes[i];
-            if (i == win.selected) p.fillRect(0, y, width(), kRow, palette().highlight().color().darker(170));
+            if (i == win.selected) {
+                QColor mark = palette().highlight().color();
+                mark.setAlpha(90);  // readable in both themes
+                p.fillRect(0, y, width(), kRow, mark);
+            }
             p.setPen(palette().text().color());
             p.drawText(QRect(6, y, kLabel - 6, kRow), Qt::AlignVCenter, s.name);
             for (int f : s.keyFrames()) {

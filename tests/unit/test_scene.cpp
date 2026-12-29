@@ -991,6 +991,19 @@ private slots:
         QVERIFY(svg.open(QIODevice::ReadOnly));
         QVERIFY(svg.readAll().contains("linearGradient"));
     }
+    void sceneSettingsAndTheme() {
+        MainWindow w;
+        w.setSceneSettings(1920, 1080, 30, 90);
+        QCOMPARE(w.scene.width, 1920);
+        QCOMPARE(w.scene.fps, 30);
+        w.history.undo();
+        QCOMPARE(w.scene.width, 1280);
+        w.history.setClean();
+        applyTheme(true);
+        QVERIFY(QApplication::palette().color(QPalette::Window).lightness() > 200);
+        applyTheme(false);
+        QVERIFY(QApplication::palette().color(QPalette::Window).lightness() < 80);
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

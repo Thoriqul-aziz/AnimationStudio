@@ -8,6 +8,8 @@ that creates a keyframe. Properties sets exact values and easing; Curves edits t
 Mouse wheel zooms, middle-drag pans. Drag diamonds in the timeline to retime.
 Pen: click for corners, drag for curves, Enter to finish, click the first point to close.
 
+Edit > Scene settings sets size, frame rate and length. Edit > Preferences sets theme and autosave.
+
 ## Organise
 Ctrl+G group, Ctrl+Shift+G ungroup, Ctrl+M mask (inside a group), Ctrl+D duplicate.
 The Scenes panel holds several shots in one project.

@@ -44,6 +44,77 @@ private:
 };
 }
 
+void applyTheme(bool light) {
+    QApplication::setStyle(QStyleFactory::create("Fusion"));
+    QPalette p(light ? QColor(232, 233, 236) : QColor(52, 55, 61),
+               light ? QColor(244, 245, 247) : QColor(37, 39, 44));
+    const QColor text = light ? QColor(28, 30, 34) : QColor(226, 228, 232);
+    for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+        p.setColor(role, text);
+    p.setColor(QPalette::Base, light ? QColor(Qt::white) : QColor(28, 30, 34));
+    p.setColor(QPalette::Highlight, QColor(72, 126, 190));
+    QApplication::setPalette(p);
+}
+
+void MainWindow::showPreferences() {
+    QSettings settings;
+    QDialog dialog(this);
+    dialog.setWindowTitle("Preferences");
+    auto* form = new QFormLayout(&dialog);
+    auto* theme = new QComboBox;
+    theme->addItems({"Dark", "Light"});
+    theme->setCurrentIndex(settings.value("theme").toString() == "light");
+    auto* minutes = new QSpinBox;
+    minutes->setRange(1, 30);
+    minutes->setValue(autosaveTimer.interval() / 60000);
+    form->addRow("Theme", theme);
+    form->addRow("Autosave every (minutes)", minutes);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (!dialog.exec()) return;
+    const bool light = theme->currentIndex() == 1;
+    settings.setValue("theme", light ? "light" : "dark");
+    settings.setValue("autosaveMinutes", minutes->value());
+    autosaveTimer.start(minutes->value() * 60000);
+    applyTheme(light);
+}
+
+void MainWindow::setSceneSettings(int width, int height, int fps, int frames) {
+    if (width == scene.width && height == scene.height && fps == scene.fps && frames == scene.frames) return;
+    stop();
+    const auto before = scene;
+    scene.width = std::clamp(width, 1, 8192);
+    scene.height = std::clamp(height, 1, 8192);
+    scene.fps = std::clamp(fps, 1, 240);
+    scene.frames = std::clamp(frames, 1, 100000);
+    commit(before, "Scene settings");
+}
+
+void MainWindow::showSceneSettings() {
+    QDialog dialog(this);
+    dialog.setWindowTitle("Scene settings");
+    auto* form = new QFormLayout(&dialog);
+    const auto box = [&](const char* label, int value, int max) {
+        auto* spin = new QSpinBox;
+        spin->setRange(1, max);
+        spin->setValue(value);
+        form->addRow(label, spin);
+        return spin;
+    };
+    auto* width = box("Width (pixels)", scene.width, 8192);
+    auto* height = box("Height (pixels)", scene.height, 8192);
+    auto* fps = box("Frames per second", scene.fps, 240);
+    auto* frames = box("Length (frames)", scene.frames, 100000);
+    form->addRow(new QLabel("Keyframes keep their frame numbers when the frame rate changes."));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec()) setSceneSettings(width->value(), height->value(), fps->value(), frames->value());
+}
+
 MainWindow::MainWindow() {
     resize(1280, 800);
     canvas = new Canvas(*this);
@@ -426,14 +497,8 @@ MainWindow::MainWindow() {
         scene.shapes[selected].color = c;
         commit(before, "Color");
     });
-    edit->addAction("Animation length…", this, [this] {
-        const auto before = scene;
-        bool ok = false;
-        const int n = QInputDialog::getInt(this, "Length", "Frames", scene.frames, 1, 100000, 1, &ok);
-        if (!ok) return;
-        scene.frames = n;
-        commit(before, "Length");
-    });
+    edit->addAction("Scene settings…", this, [this] { showSceneSettings(); });
+    edit->addAction("Preferences…", this, [this] { showPreferences(); });
 
     auto* bar = addToolBar("Tools");
     bar->setObjectName("Tools");
@@ -466,7 +531,7 @@ MainWindow::MainWindow() {
     recovery = std::make_unique<aas::RecoveryStore>(
         QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/recovery");
     connect(&autosaveTimer, &QTimer::timeout, this, &MainWindow::autosave);
-    autosaveTimer.start(60 * 1000);
+    autosaveTimer.start(std::clamp(QSettings().value("autosaveMinutes", 1).toInt(), 1, 30) * 60000);
     restoreGeometry(QSettings().value("window/geometry").toByteArray());
     restoreState(QSettings().value("window/state").toByteArray());
     refresh();

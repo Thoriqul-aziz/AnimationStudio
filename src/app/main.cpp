@@ -2,25 +2,19 @@
 #include "core/Log.h"
 #include <QApplication>
 #include <QStandardPaths>
-#include <QStyleFactory>
+#include <QSettings>
 #include <QTimer>
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     app.setOrganizationName("AIAnimationStudio");
     app.setApplicationName("AIAnimationStudio");
-    app.setApplicationVersion("0.36.0");
+    app.setApplicationVersion("0.37.0");
 
     const auto log = aas::log::install(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
     if (!log) qWarning("%s", qUtf8Printable(log.error()));
 
-    app.setStyle(QStyleFactory::create("Fusion"));
-    QPalette p(QColor(52, 55, 61), QColor(37, 39, 44));
-    for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
-        p.setColor(role, QColor(226, 228, 232));
-    p.setColor(QPalette::Base, QColor(28, 30, 34));
-    p.setColor(QPalette::Highlight, QColor(72, 126, 190));
-    app.setPalette(p);
+    applyTheme(QSettings().value("theme").toString() == "light");
 
     MainWindow window;
     window.show();
