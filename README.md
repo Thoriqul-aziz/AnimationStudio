@@ -10,4 +10,8 @@ Linux (development check only): same with preset `linux`.
 Speech-sound lip-sync optionally uses Rhubarb Lip Sync (MIT), installed separately.
 MP4 export needs a separately installed FFmpeg (an LGPL build is fine on Windows).
 
+Installer (needs NSIS; also built by the GitHub workflow):
+
+    cpack --config build/windows/CPackConfig.cmake -C Release -B build/packages
+
 Put your master prompt in docs/MASTER_SPEC.md. No project license chosen yet.

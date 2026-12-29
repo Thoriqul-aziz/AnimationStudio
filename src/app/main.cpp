@@ -9,7 +9,7 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     app.setOrganizationName("AIAnimationStudio");
     app.setApplicationName("AIAnimationStudio");
-    app.setApplicationVersion("0.32.0");
+    app.setApplicationVersion("0.33.0");
 
     const auto log = aas::log::install(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
     if (!log) qWarning("%s", qUtf8Printable(log.error()));
@@ -24,7 +24,11 @@ int main(int argc, char* argv[]) {
 
     MainWindow window;
     window.show();
-    if (!app.arguments().contains("--screenshot")) window.offerRecovery();
+    if (!app.arguments().contains("--screenshot")) {
+        window.offerRecovery();
+        const auto file = app.arguments().value(1);
+        if (file.endsWith(".animproj") && !window.isWindowModified()) window.openFile(file);
+    }
     // --screenshot <file>: render once and exit (launch check).
     const auto args = app.arguments();
     const auto i = args.indexOf("--screenshot");

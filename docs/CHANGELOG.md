@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.33.0
+- Installer and portable ZIP packaging; opens a project given on the command line.
 ## 0.32.0
 - Autosave every minute, crash recovery, three backups per project.
 ## 0.31.0

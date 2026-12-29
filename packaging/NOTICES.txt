@@ -1,0 +1,6 @@
+AI Animation Studio uses the Qt 6 framework (https://www.qt.io), used here under the GNU LGPL version 3
+and linked dynamically, so the Qt DLLs can be replaced. Qt source code: https://download.qt.io
+LGPL text: https://www.gnu.org/licenses/lgpl-3.0.html
+Qt Multimedia may ship FFmpeg libraries; see https://ffmpeg.org/legal.html
+The ffmpeg program and Rhubarb Lip Sync are not included; install them separately.
+Review these notices before distributing a release.

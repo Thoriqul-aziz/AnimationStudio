@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(AIAnimationStudio VERSION 0.32.0 LANGUAGES CXX)
+project(AIAnimationStudio VERSION 0.33.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -32,3 +32,5 @@ add_executable(test_scene tests/unit/test_scene.cpp)
 target_link_libraries(test_scene PRIVATE aas_ui Qt6::Test)
 add_test(NAME scene COMMAND test_scene)
 set_tests_properties(scene PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+include(packaging/packaging.cmake)
