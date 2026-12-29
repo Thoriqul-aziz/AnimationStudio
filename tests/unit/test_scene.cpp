@@ -1004,6 +1004,35 @@ private slots:
         applyTheme(false);
         QVERIFY(QApplication::palette().color(QPalette::Window).lightness() < 80);
     }
+    void onionHideLock() {
+        MainWindow w;
+        w.show();
+        auto* c = static_cast<Canvas*>(w.centralWidget());
+        Shape s;
+        s.color = Qt::black;
+        s.tracks[X] = {{0, {300, Interp::Linear}}, {1, {900, Interp::Linear}}};
+        s.tracks[Y] = {{0, {300, Interp::Linear}}};
+        w.scene.shapes = {s};
+        w.frame = 1;
+        const auto pixel = [&](int x) { return c->grab().toImage().pixelColor(c->view().map(QPoint(x, 300))); };
+        QCOMPARE(pixel(300), QColor(Qt::white));
+        w.onion = true;
+        w.onionFrames = 1;
+        QVERIFY(pixel(300).green() < 240 && pixel(300).red() > pixel(300).green());  // red ghost
+        w.onion = false;
+        w.selected = 0;
+        w.toggleLocked();
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->view().map(QPoint(900, 300)));
+        QCOMPARE(w.selected, -1);
+        w.selected = 0;
+        w.toggleHidden();
+        QCOMPARE(pixel(900), QColor(Qt::white));
+        QTemporaryDir dir;
+        QVERIFY(save(w.scene, dir.filePath("h.animproj")));
+        const auto r = load(dir.filePath("h.animproj"));
+        QVERIFY(r.value().shapes[0].hidden && r.value().shapes[0].locked);
+        w.history.setClean();
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

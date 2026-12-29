@@ -42,6 +42,7 @@ protected:
         const QRectF page(0, 0, win.scene.width, win.scene.height);
         p.fillRect(page, Qt::white);
         p.setClipRect(page);
+        if (win.onion && !win.playing()) drawOnionSkin(p);
         aas::paint(p, win.scene, win.frame);
         if (win.selected >= 0) {
             const auto& s = win.scene.shapes[win.selected];
@@ -57,7 +58,7 @@ protected:
             }
         }
         for (int i = 0; i < int(win.scene.shapes.size()); ++i) {
-            if (!win.scene.shapes[i].bone) continue;
+            if (!win.scene.shapes[i].bone || !win.scene.visible(i)) continue;
             p.setTransform(toScreen);
             p.setClipping(false);
             const auto [a, b] = ends(i);
@@ -84,7 +85,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent* e) override {
         if (e->button() != Qt::LeftButton) return;
         if (win.tool == MainWindow::Pen) return finishPen(false);
-        if (win.tool == MainWindow::Select && win.selected >= 0 && !win.scene.shapes[win.selected].text.isEmpty()) {
+        if (win.tool == MainWindow::Select && win.selected >= 0 && win.scene.editable(win.selected) && !win.scene.shapes[win.selected].text.isEmpty()) {
             auto edited = win.scene.shapes[win.selected];
             if (!win.askText(edited)) return;
             const auto old = win.scene;
@@ -142,7 +143,7 @@ protected:
         }
         if (win.tool == MainWindow::Select) {
             for (int i = int(win.scene.shapes.size()) - 1; i >= 0 && !boneMode; --i) {
-                if (!win.scene.shapes[i].bone) continue;
+                if (!win.scene.shapes[i].bone || !win.scene.editable(i)) continue;
                 const auto [a, b] = ends(i);
                 const QLineF line(view().map(a), view().map(b));
                 const QPointF v = line.p2() - line.p1(), w = e->position() - line.p1();
@@ -171,7 +172,7 @@ protected:
                 const QPointF local = win.scene.world(i, win.frame).inverted().map(start);
                 const bool inside = win.scene.skinned(i)
                     ? win.scene.bounds(i, win.frame).contains(start) : s.localRect().contains(local);
-                if (!s.group && !s.bone && inside)
+                if (!s.group && !s.bone && inside && win.scene.editable(i))
                     win.selected = i;
             }
             // A click picks the outermost group; Alt-click picks the shape itself.
@@ -271,6 +272,27 @@ protected:
         update();
     }
 private:
+    // Earlier frames in red and later ones in green, fainter the further away.
+    void drawOnionSkin(QPainter& p) const {
+        for (int step = win.onionFrames; step >= 1; --step)
+            for (const int side : {-1, 1}) {
+                const int f = win.frame + side * step;
+                if (f < 0 || f >= win.scene.frames) continue;
+                QImage layer(win.scene.width, win.scene.height, QImage::Format_ARGB32_Premultiplied);
+                layer.fill(Qt::transparent);
+                QPainter lp(&layer);
+                aas::paint(lp, win.scene, f);
+                lp.resetTransform();
+                lp.setClipping(false);
+                lp.setOpacity(1);
+                lp.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                lp.fillRect(layer.rect(), side < 0 ? QColor(220, 60, 60) : QColor(40, 160, 80));
+                lp.end();
+                p.setOpacity(0.35 / step);
+                p.drawImage(0, 0, layer);
+                p.setOpacity(1);
+            }
+    }
     std::pair<QPointF, QPointF> ends(int i) const {  // canvas coordinates
         const auto& s = win.scene.shapes[i];
         const QTransform t = win.scene.world(i, win.frame);
@@ -278,7 +300,7 @@ private:
     }
     int boneMode = 0;  // 1 rotate, 2 IK, 3 create
     aas::Shape* path() const {
-        if (win.selected < 0 || win.scene.shapes[win.selected].nodes.empty()
+        if (win.selected < 0 || !win.scene.editable(win.selected) || win.scene.shapes[win.selected].nodes.empty()
             || win.scene.skinned(win.selected)) return nullptr;  // unbind to edit points
         return &win.scene.shapes[win.selected];
     }

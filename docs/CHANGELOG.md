@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.38.0
+- Onion skinning; hide, lock and rename layers; project format version 19.
 ## 0.37.0
 - Light theme, preferences, scene settings.
 ## 0.36.0

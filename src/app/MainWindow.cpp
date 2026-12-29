@@ -67,7 +67,11 @@ void MainWindow::showPreferences() {
     auto* minutes = new QSpinBox;
     minutes->setRange(1, 30);
     minutes->setValue(autosaveTimer.interval() / 60000);
+    auto* neighbours = new QSpinBox;
+    neighbours->setRange(1, 5);
+    neighbours->setValue(onionFrames);
     form->addRow("Theme", theme);
+    form->addRow("Onion skin frames each side", neighbours);
     form->addRow("Autosave every (minutes)", minutes);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     form->addRow(buttons);
@@ -77,6 +81,9 @@ void MainWindow::showPreferences() {
     const bool light = theme->currentIndex() == 1;
     settings.setValue("theme", light ? "light" : "dark");
     settings.setValue("autosaveMinutes", minutes->value());
+    onionFrames = neighbours->value();
+    settings.setValue("onionFrames", onionFrames);
+    canvas->update();
     autosaveTimer.start(minutes->value() * 60000);
     applyTheme(light);
 }
@@ -371,12 +378,16 @@ MainWindow::MainWindow() {
     auto* redo = history.createRedoAction(this);
     redo->setShortcut(QKeySequence::Redo);
     edit->addActions({undo, redo});
+    edit->addAction("Show or hide layer", QKeySequence("Ctrl+H"), this, &MainWindow::toggleHidden);
+    edit->addAction("Lock or unlock layer", QKeySequence("Ctrl+L"), this, &MainWindow::toggleLocked);
+    edit->addAction("Rename layer…", QKeySequence(Qt::Key_F2), this, &MainWindow::renameLayer);
+    connect(layers, &QListWidget::itemDoubleClicked, this, [this] { renameLayer(); });
     edit->addAction("Cut", QKeySequence::Cut, this, &MainWindow::cut);
     edit->addAction("Copy", QKeySequence::Copy, this, &MainWindow::copy);
     edit->addAction("Paste", QKeySequence::Paste, this, &MainWindow::paste);
     edit->addAction("Duplicate", QKeySequence("Ctrl+D"), this, &MainWindow::duplicate);
     edit->addAction("Delete shape", QKeySequence::Delete, this, [this] {
-        if (selected < 0) return;
+        if (selected < 0 || !scene.editable(selected)) return;
         const auto before = scene;
         scene.remove(selected);
         selected = -1;
@@ -520,9 +531,15 @@ MainWindow::MainWindow() {
         a->setCheckable(true);
         a->setChecked(i == 0);
     }
+    onionFrames = std::clamp(QSettings().value("onionFrames", 2).toInt(), 1, 5);
     auto* view = createPopupMenu();  // show/hide panels and toolbar
     view->setTitle("&View");
     menuBar()->addMenu(view);
+    view->addSeparator();
+    auto* skin = view->addAction("Onion skin");
+    skin->setShortcut(QKeySequence("Ctrl+Shift+O"));
+    skin->setCheckable(true);
+    connect(skin, &QAction::toggled, this, [this](bool on) { onion = on; canvas->update(); });
     menuBar()->addMenu("&Help")->addAction("&About", this, [this] {
         QMessageBox::about(this, "About", "AI Animation Studio " + QApplication::applicationVersion());
     });
@@ -562,7 +579,7 @@ void MainWindow::copy() {
 }
 
 void MainWindow::cut() {
-    if (selected < 0) return;
+    if (selected < 0 || !scene.editable(selected)) return;
     copy();
     const auto before = scene;
     const auto all = scene.subtree(selected);
@@ -755,6 +772,31 @@ void MainWindow::addText(const QString& text, QPointF at, const QString& family,
     commit(before, "Add text");
 }
 
+void MainWindow::toggleHidden() {
+    if (selected < 0) return;
+    const auto before = scene;
+    scene.shapes[selected].hidden = !scene.shapes[selected].hidden;
+    commit(before, "Show or hide");
+}
+
+void MainWindow::toggleLocked() {
+    if (selected < 0) return;
+    const auto before = scene;
+    scene.shapes[selected].locked = !scene.shapes[selected].locked;
+    commit(before, "Lock or unlock");
+}
+
+void MainWindow::renameLayer() {
+    if (selected < 0) return;
+    bool ok = false;
+    const auto name = QInputDialog::getText(this, "Rename layer", "Name", QLineEdit::Normal,
+                                            scene.shapes[selected].name, &ok).trimmed();
+    if (!ok || name.isEmpty()) return;
+    const auto before = scene;
+    scene.shapes[selected].name = name.left(80);
+    commit(before, "Rename layer");
+}
+
 void MainWindow::refresh() {
     syncVoices();
     {
@@ -771,7 +813,8 @@ void MainWindow::refresh() {
     frame = std::min(frame, scene.frames - 1);
     const QSignalBlocker a(layers), b(slider);
     QStringList names;
-    for (int i = n - 1; i >= 0; --i) names << QString(2 * scene.depth(i), ' ') + scene.shapes[i].name + (scene.isMask(i) ? " (mask)" : "");
+    for (int i = n - 1; i >= 0; --i) names << QString(2 * scene.depth(i), ' ') + scene.shapes[i].name + (scene.isMask(i) ? " (mask)" : "")
+        + (scene.shapes[i].hidden ? " (hidden)" : "") + (scene.shapes[i].locked ? " (locked)" : "");
     bool same = layers->count() == n;
     for (int r = 0; same && r < n; ++r) same = layers->item(r)->text() == names[r];
     if (!same) { layers->clear(); layers->addItems(names); }  // else keep the multi-selection
@@ -783,7 +826,7 @@ void MainWindow::refresh() {
     bool keyed = false;
     for (int i = 0; i < aas::PropCount; ++i) {
         const QSignalBlocker block(fields[i]);
-        fields[i]->setEnabled(selected >= 0 && (i < aas::Blur
+        fields[i]->setEnabled(selected >= 0 && scene.editable(selected) && (i < aas::Blur
             || (!scene.shapes[selected].group && !scene.shapes[selected].bone)));
         if (selected < 0) continue;
         fields[i]->setValue(scene.shapes[selected].at(aas::Prop(i), frame));

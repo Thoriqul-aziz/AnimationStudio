@@ -60,7 +60,7 @@ protected:
     }
     void mousePressEvent(QMouseEvent* e) override {
         const auto* s = shape();
-        if (e->button() != Qt::LeftButton || !s) return;
+        if (e->button() != Qt::LeftButton || !s || !win.scene.editable(win.selected)) return;
         win.stop();
         grip = {};
         const auto near = [&](QPointF q) { return QLineF(q, e->position()).length() < 8; };

@@ -49,7 +49,7 @@ protected:
         dragShape = -1;
         if (row < n) {
             win.selected = n - 1 - row;
-            for (int f : win.scene.shapes[win.selected].keyFrames())
+            for (int f : win.scene.editable(win.selected) ? win.scene.shapes[win.selected].keyFrames() : std::set<int>{})
                 if (f < win.scene.frames && std::abs(xOf(f) - e->position().x()) <= 6) {
                     dragShape = win.selected;
                     from = to = f;

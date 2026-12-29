@@ -49,6 +49,8 @@ Font choice and gradients (0.36.0): gradients tested on Linux; dialogs not teste
 
 Themes, preferences, scene settings (0.37.0): logic tested on Linux; windows and light theme not viewed.
 
+Onion skin, hide, lock, rename (0.38.0): tested on Linux except rename and menus.
+
 ## Windows check (reported by the project owner, 0.33.0)
 Verified: build, installer, launch, animate, save/reopen, audio playback, MP4 export.
 Not yet reported: AI features and key storage, and everything not listed here.

@@ -26,6 +26,11 @@ class MainWindow : public QMainWindow {
 public:
     enum Tool { Select, Rectangle, Ellipse, Pencil, Pen, Bone, Polygon, Star, Text };
     int polygonSides = 6, starPoints = 5;
+    bool onion = false;
+    int onionFrames = 2;
+    void toggleHidden();
+    void toggleLocked();
+    void renameLayer();
     void addText(const QString& text, QPointF at, const QString& family = {}, int size = 96);
     bool askText(aas::Shape& shape);  // dialog for words, font and size
     MainWindow();
