@@ -1,0 +1,1199 @@
+#include "app/Canvas.h"
+#include "app/TrackView.h"
+#include "app/CurveEditor.h"
+#include "app/WaveView.h"
+#include "ai/GoogleImage.h"
+#include "core/Characters.h"
+#include "core/LipSync.h"
+#include "app/StoryboardDialog.h"
+#include "core/Svg.h"
+#include "core/Video.h"
+#include <QtWidgets>
+#include <QAudioOutput>
+#include <QMediaPlayer>
+
+namespace {
+// Snapshot undo: simple and safe at this scene size.
+class Edit : public QUndoCommand {
+public:
+    Edit(MainWindow& w, aas::Scene b, const QString& what)
+        : QUndoCommand(what), win(w), index(w.current), before(std::move(b)), after(w.scene) {}
+    void undo() override { apply(before); }
+    void redo() override { apply(after); }
+private:
+    void apply(const aas::Scene& state) {
+        win.switchTo(index);
+        win.scene = state;
+        win.refresh();
+    }
+    MainWindow& win;
+    int index;
+    aas::Scene before, after;
+};
+// Adding, deleting or reordering scenes.
+class ProjectEdit : public QUndoCommand {
+public:
+    ProjectEdit(MainWindow& w, std::vector<aas::Scene> next, int to, const QString& what)
+        : QUndoCommand(what), win(w), before(w.project()), after(std::move(next)), from(w.current), to(to) {}
+    void undo() override { win.setProject(before, from); }
+    void redo() override { win.setProject(after, to); }
+private:
+    MainWindow& win;
+    std::vector<aas::Scene> before, after;
+    int from, to;
+};
+}
+
+MainWindow::MainWindow() {
+    resize(1280, 800);
+    canvas = new Canvas(*this);
+    setCentralWidget(canvas);
+    layers = new QListWidget;
+    slider = new QSlider(Qt::Horizontal);
+    frameLabel = new QLabel;
+    interpBox = new QComboBox;
+    interpBox->addItems({"Constant", "Linear", "Ease in", "Ease out", "Ease in-out", "Custom Bezier"});
+    interpBox->setCurrentIndex(1);
+
+    const auto dock = [this](const QString& name, Qt::DockWidgetArea area, QWidget* w) {
+        auto* d = new QDockWidget(name, this);
+        d->setObjectName(name);
+        d->setWidget(w);
+        addDockWidget(area, d);
+    };
+    layers->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    dock("Layers", Qt::LeftDockWidgetArea, layers);
+
+    sceneList = new QListWidget;
+    auto* scenesPanel = new QWidget;
+    auto* scenesLayout = new QVBoxLayout(scenesPanel);
+    scenesLayout->addWidget(sceneList);
+    const auto sceneButton = [&](const QString& text, auto action) {
+        auto* b = new QPushButton(text);
+        scenesLayout->addWidget(b);
+        connect(b, &QPushButton::clicked, this, action);
+    };
+    sceneButton("Add scene", [this] {
+        auto all = project();
+        aas::Scene next;
+        next.width = scene.width;
+        next.height = scene.height;
+        next.fps = scene.fps;
+        all.insert(all.begin() + current + 1, next);
+        changeScenes(all, current + 1, "Add scene");
+    });
+    sceneButton("Duplicate scene", [this] {
+        auto all = project();
+        all.insert(all.begin() + current + 1, scene);
+        if (!scene.name.isEmpty()) all[current + 1].name += " copy";
+        changeScenes(all, current + 1, "Duplicate scene");
+    });
+    sceneButton("Rename…", [this] {
+        bool ok = false;
+        const auto name = QInputDialog::getText(this, "Rename scene", "Name", QLineEdit::Normal, scene.name, &ok);
+        if (!ok) return;
+        const auto before = scene;
+        scene.name = name.trimmed();
+        commit(before, "Rename scene");
+    });
+    sceneButton("Move up", [this] {
+        if (current == 0) return;
+        auto all = project();
+        std::swap(all[current], all[current - 1]);
+        changeScenes(all, current - 1, "Move scene");
+    });
+    sceneButton("Delete scene", [this] {
+        auto all = project();
+        if (all.size() < 2) return;
+        all.erase(all.begin() + current);
+        changeScenes(all, std::min(current, int(all.size()) - 1), "Delete scene");
+    });
+    dock("Scenes", Qt::LeftDockWidgetArea, scenesPanel);
+    connect(sceneList, &QListWidget::currentRowChanged, this, [this](int row) {
+        if (row >= 0) switchTo(row);
+    }, Qt::QueuedConnection);
+
+    auto* props = new QWidget;
+    auto* form = new QFormLayout(props);
+    const char* names[] = {"X", "Y", "Rotation", "Scale", "Opacity", "Blur", "Shadow"};
+    for (int i = 0; i < aas::PropCount; ++i) {
+        auto* f = fields[i] = new QDoubleSpinBox;
+        f->setRange(i >= aas::Scale ? 0 : -100000,
+                    i == aas::Opacity || i == aas::Shadow ? 1 : i == aas::Blur ? 100 : 100000);
+        f->setSingleStep(i == aas::Scale || i == aas::Opacity || i == aas::Shadow ? 0.1 : 1);
+        f->setKeyboardTracking(false);
+        form->addRow(names[i], f);
+        connect(f, &QDoubleSpinBox::valueChanged, this, [this, i](double v) {
+            if (selected < 0) return;
+            const auto before = scene;
+            scene.shapes[selected].tracks[i][frame] = key(v);
+            commit(before, "Set key");
+        });
+    }
+    form->addRow("Easing for new keys", interpBox);
+    auto* handles = new QHBoxLayout;
+    for (int i = 0; i < 4; ++i) {
+        auto* f = handleBoxes[i] = new QDoubleSpinBox;
+        f->setRange(i % 2 ? -2 : 0, i % 2 ? 3 : 1);
+        f->setSingleStep(0.05);
+        f->setValue(aas::Key{}.handles[i]);
+        f->setEnabled(false);
+        handles->addWidget(f);
+    }
+    form->addRow("x1 y1 x2 y2", handles);
+    connect(interpBox, &QComboBox::currentIndexChanged, this, [this](int i) {
+        for (auto* f : handleBoxes) f->setEnabled(i == int(aas::Interp::Bezier));
+    });
+    auto* apply = new QPushButton("Apply easing to keys at this frame");
+    form->addRow(apply);
+    connect(apply, &QPushButton::clicked, this, [this] {
+        if (selected < 0) return;
+        const auto before = scene;
+        bool changed = false;
+        auto& s = scene.shapes[selected];
+        const auto ease = [&](aas::Track& t) {
+            const auto it = t.find(frame);
+            if (it == t.end()) return;
+            it->second = key(it->second.value);
+            changed = true;
+        };
+        for (auto& t : s.tracks) ease(t);
+        for (auto& t : s.rgb) ease(t);
+        if (changed) commit(before, "Easing");
+    });
+    auto* colorKey = new QPushButton("Set color key…");
+    form->addRow(colorKey);
+    connect(colorKey, &QPushButton::clicked, this, [this] {
+        if (selected < 0) return;
+        const auto c = QColorDialog::getColor(scene.shapes[selected].colorAt(frame), this);
+        if (c.isValid()) keyColor(c);
+    });
+    auto* removeKey = new QPushButton("Remove keys at this frame");
+    form->addRow(removeKey);
+    connect(removeKey, &QPushButton::clicked, this, [this] {
+        if (selected < 0) return;
+        const auto before = scene;
+        size_t n = 0;
+        for (auto& t : scene.shapes[selected].tracks) n += t.erase(frame);
+        for (auto& t : scene.shapes[selected].rgb) n += t.erase(frame);
+        if (n) commit(before, "Remove keys");
+    });
+    dock("Properties", Qt::RightDockWidgetArea, props);
+
+    auto* line = new QWidget;
+    auto* column = new QVBoxLayout(line);
+    auto* row = new QHBoxLayout;
+    column->addLayout(row);
+    trackView = new TrackView(*this);
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(trackView);
+    scroll->setMinimumHeight(100);
+    waveView = new WaveView(*this);
+    column->addWidget(waveView);
+    column->addWidget(scroll);
+    auto* play = new QPushButton("Play / Stop");
+    row->addWidget(play);
+    row->addWidget(slider, 1);
+    row->addWidget(frameLabel);
+    dock("Timeline", Qt::BottomDockWidgetArea, line);
+
+    auto* graph = new QWidget;
+    auto* graphLayout = new QVBoxLayout(graph);
+    auto* which = new QComboBox;
+    which->addItems({"X", "Y", "Rotation", "Scale", "Opacity", "Blur", "Shadow"});
+    curve = new CurveEditor(*this);
+    graphLayout->addWidget(which);
+    graphLayout->addWidget(curve, 1);
+    dock("Curves", Qt::BottomDockWidgetArea, graph);
+    auto* timelineDock = findChild<QDockWidget*>("Timeline");
+    tabifyDockWidget(timelineDock, findChild<QDockWidget*>("Curves"));
+    timelineDock->raise();
+    connect(which, &QComboBox::currentIndexChanged, this, [this](int i) {
+        curve->prop = aas::Prop(i);
+        curve->update();
+    });
+
+    connect(play, &QPushButton::clicked, this, [this] {
+        if (timer.isActive()) return stop();
+        startPlayback(frame);
+    });
+    connect(&timer, &QTimer::timeout, this, &MainWindow::tick);
+    connect(slider, &QSlider::valueChanged, this, [this](int v) { stop(); frame = v; refresh(); });
+    connect(layers, &QListWidget::currentRowChanged, this, [this](int r) {
+        selected = r < 0 ? -1 : int(scene.shapes.size()) - 1 - r;
+        refresh();
+    }, Qt::QueuedConnection);  // refresh() rebuilds the list, so not inside its own signal
+
+    auto* file = menuBar()->addMenu("&File");
+    file->addAction("New", QKeySequence::New, this, [this] { if (maybeSave()) reset({aas::Scene{}}, {}); });
+    file->addAction("Open…", QKeySequence::Open, this, [this] {
+        if (!maybeSave()) return;
+        const auto p = QFileDialog::getOpenFileName(this, "Open", {}, "Projects (*.animproj);;Backups (*.bak1 *.bak2 *.bak3)");
+        if (!p.isEmpty()) openFile(p);
+    });
+    file->addAction("Save", QKeySequence::Save, this, [this] { saveFile(false); });
+    file->addAction("Save as…", QKeySequence::SaveAs, this, [this] { saveFile(true); });
+    file->addAction("Import SVG…", this, [this] {
+        const auto p = QFileDialog::getOpenFileName(this, "Import SVG", {}, "SVG (*.svg)");
+        if (p.isEmpty()) return;
+        const auto r = aas::importSvg(p);
+        if (!r) { QMessageBox::warning(this, "Import failed", r.error()); return; }
+        stop();
+        const auto before = scene;
+        std::set<int> added;
+        for (auto s : r.value().shapes) {
+            added.insert(int(scene.shapes.size()));
+            scene.shapes.push_back(std::move(s));
+        }
+        selected = added.size() > 1 ? scene.group(added, frame) : *added.begin();
+        commit(before, "Import SVG");
+        if (!r.value().warnings.isEmpty())
+            QMessageBox::information(this, "Imported with changes", r.value().warnings.join("\n"));
+    });
+    file->addAction("Export frame as SVG…", this, [this] {
+        const auto p = QFileDialog::getSaveFileName(this, "Export SVG", {}, "SVG (*.svg)");
+        if (p.isEmpty()) return;
+        const auto r = aas::exportSvg(scene, frame, p);
+        if (!r) QMessageBox::warning(this, "Export failed", r.error());
+    });
+    file->addAction("Import audio (WAV)…", this, [this] {
+        const auto p = QFileDialog::getOpenFileName(this, "Import audio", {}, "WAV (*.wav)");
+        if (p.isEmpty()) return;
+        const auto r = aas::readWav(p);
+        if (!r) { QMessageBox::warning(this, "Import failed", r.error()); return; }
+        if (scene.audio.size() >= 8) { statusBar()->showMessage("Eight tracks at most", 5000); return; }
+        const auto before = scene;
+        scene.audio.push_back({p});
+        commit(before, "Import audio");
+        statusBar()->showMessage(QString("Audio lasts %1 frames.")
+            .arg(qCeil(r.value().seconds * scene.fps)), 8000);
+    });
+    file->addAction("Export MP4…", this, [this] { exportVideo(); });
+    file->addAction("Render all scenes to MP4…", this, [this] { renderAll(); });
+    file->addAction("Export PNG sequence…", this, [this] { exportFrames(); });
+    file->addAction("Exit", QKeySequence::Quit, this, &QWidget::close);
+
+    file->insertAction(file->actions().last(), file->addAction("Import image…", this, [this] {
+        const auto p = QFileDialog::getOpenFileName(this, "Import image", {}, "Images (*.png *.jpg *.jpeg)");
+        if (p.isEmpty()) return;
+        const QImage image(p);
+        if (image.isNull()) QMessageBox::warning(this, "Import failed", "Cannot read this image");
+        else addImage(image, QFileInfo(p).completeBaseName());
+    }));
+    auto* studio = menuBar()->addMenu("&AI Studio");
+    studio->addAction("Generate image (Google)…", this, [this] { generateImage(); });
+    studio->addAction("Generate voice (Google)…", this, [this] { generateSpeech(); });
+    studio->addAction("Lip-sync mouth group (offline)…", this, [this] { lipSync(); });
+    studio->addAction("Storyboard…", this, [this] { openStoryboard(); });
+    studio->addAction("Characters…", this, [this] { editCharacter(); });
+    studio->addAction("Google API key…", this, [this] {
+        bool ok = false;
+        const auto key = QInputDialog::getText(this, "Google API key",
+            "Stored in Windows Credential Manager. Leave empty to remove.", QLineEdit::Password, {}, &ok);
+        if (ok && !aas::ai::storeKey(key.trimmed()))
+            QMessageBox::warning(this, "API key", "Could not change the stored key on this system.");
+    });
+    auto* edit = menuBar()->addMenu("&Edit");
+    auto* undo = history.createUndoAction(this);
+    undo->setShortcut(QKeySequence::Undo);
+    auto* redo = history.createRedoAction(this);
+    redo->setShortcut(QKeySequence::Redo);
+    edit->addActions({undo, redo});
+    edit->addAction("Cut", QKeySequence::Cut, this, &MainWindow::cut);
+    edit->addAction("Copy", QKeySequence::Copy, this, &MainWindow::copy);
+    edit->addAction("Paste", QKeySequence::Paste, this, &MainWindow::paste);
+    edit->addAction("Duplicate", QKeySequence("Ctrl+D"), this, &MainWindow::duplicate);
+    edit->addAction("Delete shape", QKeySequence::Delete, this, [this] {
+        if (selected < 0) return;
+        const auto before = scene;
+        scene.remove(selected);
+        selected = -1;
+        commit(before, "Delete");
+    });
+    edit->addAction("Group", QKeySequence("Ctrl+G"), this, [this] {
+        std::set<int> members;
+        for (auto* item : layers->selectedItems())
+            members.insert(int(scene.shapes.size()) - 1 - layers->row(item));
+        const auto before = scene;
+        const int made = scene.group(members, frame);
+        if (made < 0) return statusBar()->showMessage("Select layers from the same group", 5000);
+        selected = made;
+        commit(before, "Group");
+    });
+    edit->addAction("Ungroup", QKeySequence("Ctrl+Shift+G"), this, [this] {
+        const auto before = scene;
+        if (!scene.ungroup(selected))
+            return statusBar()->showMessage("Select a group with no keyframes to ungroup", 5000);
+        selected = -1;
+        commit(before, "Ungroup");
+    });
+    edit->addAction("Attach to bone", QKeySequence("Ctrl+B"), this, [this] {
+        std::vector<int> art;
+        int bone = -1, bones = 0;
+        for (auto* item : layers->selectedItems()) {
+            const int i = int(scene.shapes.size()) - 1 - layers->row(item);
+            if (scene.shapes[i].bone) { bone = i; ++bones; } else art.push_back(i);
+        }
+        const auto before = scene;
+        bool ok = bones == 1 && !art.empty();
+        for (int i : art) ok = ok && scene.attach(i, bone, frame);
+        if (!ok) {
+            scene = before;
+            return statusBar()->showMessage("Select one unposed bone and unparented artwork", 5000);
+        }
+        commit(before, "Attach to bone");
+    });
+    edit->addAction("Bind to bones (bend)", QKeySequence("Ctrl+Shift+B"), this, [this] {
+        std::vector<int> art, bones;
+        for (auto* item : layers->selectedItems()) {
+            const int i = int(scene.shapes.size()) - 1 - layers->row(item);
+            (scene.shapes[i].bone ? bones : art).push_back(i);
+        }
+        const auto before = scene;
+        bool ok = !art.empty();
+        for (int i : art) ok = ok && scene.bind(i, bones, frame);
+        if (!ok) {
+            scene = before;
+            return statusBar()->showMessage("Select unposed bones and unparented artwork", 5000);
+        }
+        commit(before, "Bind to bones");
+    });
+    edit->addAction("Unbind from bones", this, [this] {
+        if (selected < 0 || !scene.skinned(selected)) return;
+        const auto before = scene;
+        scene.shapes[selected].skin.clear();
+        commit(before, "Unbind");
+    });
+    edit->addAction("Joint limits…", this, [this] {
+        if (selected < 0 || !scene.shapes[selected].bone)
+            return statusBar()->showMessage("Select a bone first", 5000);
+        const auto before = scene;
+        auto& s = scene.shapes[selected];
+        bool ok = false;
+        const double lo = QInputDialog::getDouble(this, "Joint limits", "Minimum angle (degrees)",
+            s.limited ? s.minAngle : -180, -360, 360, 1, &ok);
+        if (!ok) return;
+        const double hi = QInputDialog::getDouble(this, "Joint limits", "Maximum angle (degrees)",
+            std::max(lo, s.limited ? s.maxAngle : 180), lo, 360, 1, &ok);
+        if (!ok) return;
+        s.limited = true;
+        s.minAngle = lo;
+        s.maxAngle = hi;
+        commit(before, "Joint limits");
+    });
+    edit->addAction("Clear joint limits", this, [this] {
+        if (selected < 0 || !scene.shapes[selected].limited) return;
+        const auto before = scene;
+        scene.shapes[selected].limited = false;
+        commit(before, "Clear joint limits");
+    });
+    edit->addAction("Use as mask (toggle)", QKeySequence("Ctrl+M"), this, [this] {
+        const int up = selected < 0 ? -1 : scene.parentIndex(selected);
+        if (up < 0 || !scene.shapes[up].group || scene.shapes[selected].group || scene.shapes[selected].bone)
+            return statusBar()->showMessage("Select a shape inside a group", 5000);
+        const auto before = scene;
+        scene.shapes[selected].mask = !scene.shapes[selected].mask;
+        commit(before, "Mask");
+    });
+    edit->addAction("Fill color…", this, [this] {
+        if (selected < 0) return;
+        const auto c = QColorDialog::getColor(scene.shapes[selected].colorAt(frame), this);
+        if (!c.isValid()) return;
+        if (!scene.shapes[selected].rgb[0].empty()) return keyColor(c);  // animated: key it
+        const auto before = scene;
+        scene.shapes[selected].color = c;
+        commit(before, "Color");
+    });
+    edit->addAction("Animation length…", this, [this] {
+        const auto before = scene;
+        bool ok = false;
+        const int n = QInputDialog::getInt(this, "Length", "Frames", scene.frames, 1, 100000, 1, &ok);
+        if (!ok) return;
+        scene.frames = n;
+        commit(before, "Length");
+    });
+
+    auto* bar = addToolBar("Tools");
+    bar->setObjectName("Tools");
+    auto* group = new QActionGroup(this);
+    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil", "Pen", "Bone"};
+    for (int i = 0; i < 6; ++i) {
+        auto* a = group->addAction(bar->addAction(tools[i], this, [this, i] {
+            canvas->finishPen(false);
+            tool = Tool(i);
+            canvas->update();
+        }));
+        a->setCheckable(true);
+        a->setChecked(i == 0);
+    }
+    auto* view = createPopupMenu();  // show/hide panels and toolbar
+    view->setTitle("&View");
+    menuBar()->addMenu(view);
+    menuBar()->addMenu("&Help")->addAction("&About", this, [this] {
+        QMessageBox::about(this, "About", "AI Animation Studio " + QApplication::applicationVersion());
+    });
+    connect(&history, &QUndoStack::cleanChanged, this, [this](bool clean) { setWindowModified(!clean); });
+    setWindowTitle("AI Animation Studio[*]");
+    recovery = std::make_unique<aas::RecoveryStore>(
+        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/recovery");
+    connect(&autosaveTimer, &QTimer::timeout, this, &MainWindow::autosave);
+    autosaveTimer.start(60 * 1000);
+    restoreGeometry(QSettings().value("window/geometry").toByteArray());
+    restoreState(QSettings().value("window/state").toByteArray());
+    refresh();
+}
+
+aas::Key MainWindow::key(double value) const {
+    aas::Key k{value, aas::Interp(interpBox->currentIndex())};
+    for (int i = 0; i < 4; ++i) k.handles[i] = handleBoxes[i]->value();
+    return k;
+}
+
+void MainWindow::keyColor(const QColor& c) {
+    const auto before = scene;
+    auto& rgb = scene.shapes[selected].rgb;
+    const int channels[] = {c.red(), c.green(), c.blue()};
+    for (int i = 0; i < 3; ++i) rgb[i][frame] = key(channels[i]);
+    commit(before, "Color key");
+}
+
+void MainWindow::commit(const aas::Scene& before, const QString& what) {
+    history.push(new Edit(*this, before, what));
+}
+
+void MainWindow::copy() {
+    if (selected < 0) return;
+    clipboard.clear();
+    for (int i : scene.subtree(selected)) clipboard.push_back(scene.shapes[i]);
+}
+
+void MainWindow::cut() {
+    if (selected < 0) return;
+    copy();
+    const auto before = scene;
+    const auto all = scene.subtree(selected);
+    for (auto it = all.rbegin(); it != all.rend(); ++it) scene.shapes.erase(scene.shapes.begin() + *it);
+    scene.pruneSkin();
+    selected = -1;
+    commit(before, "Cut");
+}
+
+void MainWindow::paste() {
+    if (clipboard.empty()) return;
+    auto parts = clipboard;
+    std::set<int> ids;
+    for (const auto& s : parts) if (s.id) ids.insert(s.id);
+    for (auto& s : parts) {
+        if (!ids.count(s.parent)) s.parent = 0;  // lands at top level
+        std::erase_if(s.skin, [&](int id) { return !ids.count(id); });
+    }
+    const auto before = scene;
+    selected = scene.insert(std::move(parts), int(scene.shapes.size()));
+    commit(before, "Paste");
+}
+
+void MainWindow::duplicate() {
+    if (selected < 0) return;
+    const auto all = scene.subtree(selected);
+    std::vector<aas::Shape> parts;
+    for (int i : all) {
+        parts.push_back(scene.shapes[i]);
+        if (i == selected) parts.back().name += " copy";
+    }
+    const auto before = scene;
+    selected = scene.insert(std::move(parts), all.back() + 1);
+    commit(before, "Duplicate");
+}
+
+void MainWindow::switchTo(int index) {
+    if (index == current || index < 0 || index >= int(shots.size())) return;
+    stop();
+    canvas->cancelPen();
+    shots[current] = scene;
+    current = index;
+    scene = shots[current];
+    frame = 0;
+    selected = -1;
+    refresh();
+}
+
+std::vector<aas::Scene> MainWindow::project() const {
+    auto all = shots;
+    all[current] = scene;
+    return all;
+}
+
+void MainWindow::setProject(std::vector<aas::Scene> next, int index) {
+    stop();
+    canvas->cancelPen();
+    shots = std::move(next);
+    current = index;
+    scene = shots[current];
+    frame = 0;
+    selected = -1;
+    refresh();
+}
+
+void MainWindow::changeScenes(std::vector<aas::Scene> next, int index, const QString& what) {
+    history.push(new ProjectEdit(*this, std::move(next), index, what));
+}
+
+void MainWindow::startPlayback(int from) {
+    startFrame = from;
+    clock.start();
+    for (auto& v : voices) {
+        v.player->stop();
+        v.started = false;
+    }
+    startSound(qint64(from) * 1000 / scene.fps);
+    timer.start(1000 / scene.fps);
+}
+
+void MainWindow::syncVoices() {
+    while (voices.size() < scene.audio.size()) {
+        auto* player = new QMediaPlayer(this);
+        player->setAudioOutput(new QAudioOutput(player));
+        voices.push_back({player});
+    }
+    while (voices.size() > scene.audio.size()) {
+        voices.back().player->stop();
+        voices.back().player->deleteLater();
+        voices.pop_back();
+    }
+    for (size_t i = 0; i < voices.size(); ++i) {
+        const auto url = QUrl::fromLocalFile(scene.audio[i].path);
+        if (voices[i].player->source() != url) voices[i].player->setSource(url);
+    }
+}
+
+void MainWindow::startSound(qint64 ms) {
+    for (size_t i = 0; i < voices.size(); ++i) {
+        const auto& track = scene.audio[i];
+        auto* player = voices[i].player;
+        const qint64 into = ms - qint64(track.start) * 1000 / scene.fps;
+        if (into < 0) continue;
+        const double seconds = into / 1000.0;
+        const double total = player->duration() > 0 ? track.length(player->duration() / 1000.0) : 1e9;
+        player->audioOutput()->setVolume(float(track.gain(seconds, total)));
+        if (seconds >= total) {
+            player->pause();
+            voices[i].started = true;
+        } else if (!voices[i].started) {
+            voices[i].started = true;
+            player->setPosition(into + qint64(track.trimIn * 1000));
+            player->play();
+        }
+    }
+}
+
+void MainWindow::stop() {
+    timer.stop();
+    for (auto& v : voices) v.player->pause();
+}
+
+void MainWindow::tick() {
+    qint64 ms = qint64(startFrame) * 1000 / scene.fps + clock.elapsed();
+    startSound(ms);
+    // The first audible track leads the clock; the others are pulled to it.
+    bool led = false;
+    for (size_t i = 0; i < voices.size(); ++i) {
+        auto* player = voices[i].player;
+        if (player->playbackState() != QMediaPlayer::PlayingState || player->position() <= 0) continue;
+        // Timeline milliseconds = player position + offset.
+        const qint64 offset = qint64(scene.audio[i].start) * 1000 / scene.fps
+            - qint64(scene.audio[i].trimIn * 1000);
+        if (std::abs(player->position() + offset - ms) > 80) {
+            if (led) player->setPosition(ms - offset);
+            else {
+                ms = player->position() + offset;
+                startFrame = int(ms * scene.fps / 1000);
+                clock.restart();
+            }
+        }
+        led = true;
+    }
+    const int next = int(ms * scene.fps / 1000);  // clock based, so slow frames are skipped
+    if (next >= scene.frames) {  // loop, restarting the sound with the picture
+        startPlayback(0);
+        frame = 0;
+    } else
+        frame = next;
+    refresh();
+}
+
+void MainWindow::refresh() {
+    syncVoices();
+    {
+        const QSignalBlocker block(sceneList);
+        sceneList->clear();
+        for (int i = 0; i < int(shots.size()); ++i) {
+            const auto& name = i == current ? scene.name : shots[i].name;
+            sceneList->addItem(name.isEmpty() ? QString("Scene %1").arg(i + 1) : name);
+        }
+        sceneList->setCurrentRow(current);
+    }
+    const int n = int(scene.shapes.size());
+    if (selected >= n) selected = -1;
+    frame = std::min(frame, scene.frames - 1);
+    const QSignalBlocker a(layers), b(slider);
+    QStringList names;
+    for (int i = n - 1; i >= 0; --i) names << QString(2 * scene.depth(i), ' ') + scene.shapes[i].name + (scene.isMask(i) ? " (mask)" : "");
+    bool same = layers->count() == n;
+    for (int r = 0; same && r < n; ++r) same = layers->item(r)->text() == names[r];
+    if (!same) { layers->clear(); layers->addItems(names); }  // else keep the multi-selection
+    const int current = selected < 0 ? -1 : n - 1 - selected;
+    if (!same || layers->currentRow() != current) layers->setCurrentRow(current);
+    if (current < 0) layers->clearSelection();  // no stale members for Group
+    slider->setRange(0, scene.frames - 1);
+    slider->setValue(frame);
+    bool keyed = false;
+    for (int i = 0; i < aas::PropCount; ++i) {
+        const QSignalBlocker block(fields[i]);
+        fields[i]->setEnabled(selected >= 0 && (i < aas::Blur
+            || (!scene.shapes[selected].group && !scene.shapes[selected].bone)));
+        if (selected < 0) continue;
+        fields[i]->setValue(scene.shapes[selected].at(aas::Prop(i), frame));
+        keyed |= scene.shapes[selected].tracks[i].count(frame) > 0;
+    }
+    if (selected >= 0) keyed |= scene.shapes[selected].rgb[0].count(frame) > 0;
+    frameLabel->setText(QString("Frame %1 / %2%3").arg(frame).arg(scene.frames - 1).arg(keyed ? " (key)" : ""));
+    canvas->update();
+    trackView->setMinimumHeight(n * TrackView::kRow);
+    trackView->update();
+    curve->update();
+    waveView->sync();
+}
+
+void MainWindow::reset(std::vector<aas::Scene> next, const QString& path) {
+    recovery->discard();  // the old project was saved or deliberately dropped
+    filePath = path;
+    history.clear();
+    setWindowModified(false);
+    setProject(std::move(next), 0);
+}
+
+void MainWindow::autosave() {
+    if (history.isClean()) return recovery->discard();
+    const auto r = recovery->write(project(), filePath);
+    if (!r) statusBar()->showMessage("Autosave failed: " + r.error(), 10000);
+}
+
+void MainWindow::offerRecovery() {
+    for (const auto& entry : recovery->orphans()) {
+        const auto name = entry.original.isEmpty() ? QString("an unsaved project") : entry.original;
+        const auto answer = QMessageBox::question(this, "Recover work",
+            "The app closed with unsaved changes to " + name + " ("
+                + QFileInfo(entry.file).lastModified().toString("yyyy-MM-dd HH:mm") + "). Restore them?",
+            QMessageBox::Yes | QMessageBox::Discard | QMessageBox::Cancel);
+        if (answer == QMessageBox::Discard) { aas::RecoveryStore::remove(entry); continue; }
+        if (answer != QMessageBox::Yes) continue;  // keep it for next time
+        const auto r = aas::loadProject(entry.file);
+        if (!r) { QMessageBox::warning(this, "Recovery failed", r.error() + "\n" + entry.file); continue; }
+        reset(r.value(), entry.original);
+        history.resetClean();
+        setWindowModified(true);
+        if (recovery->write(project(), filePath)) aas::RecoveryStore::remove(entry);
+        return;
+    }
+}
+
+bool MainWindow::openFile(const QString& path) {
+    auto r = aas::loadProject(path);
+    if (!r) { QMessageBox::warning(this, "Open failed", r.error()); return false; }
+    reset(r.value(), path);
+    return true;
+}
+
+bool MainWindow::saveFile(bool askPath) {
+    canvas->finishPen(false);  // include a path still being drawn
+    QString path = filePath;
+    if (askPath || path.isEmpty()) {
+        QFileDialog d(this, "Save", {}, "Projects (*.animproj)");
+        d.setAcceptMode(QFileDialog::AcceptSave);
+        d.setDefaultSuffix("animproj");
+        if (!d.exec()) return false;
+        path = d.selectedFiles().value(0);
+    }
+    aas::rotateBackups(path);
+    const auto r = aas::saveProject(project(), path);
+    if (!r) { QMessageBox::warning(this, "Save failed", r.error()); return false; }
+    filePath = path;
+    history.setClean();
+    recovery->discard();
+    return true;
+}
+
+bool MainWindow::maybeSave() {
+    if (history.isClean()) return true;
+    const auto b = QMessageBox::question(this, "Unsaved changes", "Save your changes?",
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    return b == QMessageBox::Save ? saveFile(false) : b == QMessageBox::Discard;
+}
+
+void MainWindow::exportFrames() {
+    stop();
+    const QDir dir(QFileDialog::getExistingDirectory(this, "Export to"));
+    if (dir.path() == ".") return;
+    if (!dir.entryList({"frame_*.png"}).isEmpty()
+        && QMessageBox::question(this, "Export", "Overwrite existing frames?") != QMessageBox::Yes) return;
+    QProgressDialog progress("Rendering…", "Cancel", 0, scene.frames, this);
+    progress.setWindowModality(Qt::WindowModal);
+    const auto r = aas::exportPng(scene, dir.path(), [&](int done) {
+        progress.setValue(done);
+        return !progress.wasCanceled();
+    });
+    if (!r) QMessageBox::warning(this, "Export failed", r.error());
+}
+
+QString MainWindow::findFfmpeg() { return findTool("ffmpeg"); }
+
+QString MainWindow::findTool(const QString& name) {
+    QSettings settings;
+    QString path = settings.value(name).toString();
+    if (!QFileInfo(path).isExecutable()) path = QStandardPaths::findExecutable(name);
+    if (path.isEmpty()) path = QFileDialog::getOpenFileName(this, "Locate the " + name + " program");
+    if (QFileInfo(path).isExecutable()) settings.setValue(name, path);
+    return path;
+}
+
+void MainWindow::renderAll() {
+    stop();
+    const QString ffmpeg = findFfmpeg();
+    if (ffmpeg.isEmpty()) return;
+    const QString folder = QFileDialog::getExistingDirectory(this, "Render all scenes to");
+    if (folder.isEmpty()) return;
+    auto jobs = aas::queueScenes(project(), folder);
+    for (const auto& job : jobs)
+        if (QFile::exists(job.output)) {
+            if (QMessageBox::question(this, "Render", "Overwrite existing videos?") != QMessageBox::Yes) return;
+            break;
+        }
+    std::vector<int> before{0};
+    for (const auto& job : jobs) before.push_back(before.back() + job.scene.frames + 1);
+    QProgressDialog progress("Rendering…", "Cancel", 0, before.back(), this);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(0);
+    const int done = aas::renderQueue(jobs, ffmpeg, [&](int job, int frames) {
+        progress.setLabelText(QString("Scene %1 of %2").arg(job + 1).arg(jobs.size()));
+        progress.setValue(before[job] + frames);
+        QApplication::processEvents();
+        return !progress.wasCanceled();
+    });
+    QStringList report;
+    for (const auto& job : jobs) report << QFileInfo(job.output).fileName() + ": " + job.status.left(200);
+    progress.close();
+    QMessageBox box(QMessageBox::Information, "Render finished",
+                    QString("%1 of %2 videos rendered").arg(done).arg(jobs.size()), QMessageBox::Ok, this);
+    box.setDetailedText(report.join('\n'));
+    box.exec();
+}
+
+bool MainWindow::addImage(const QImage& image, const QString& name) {
+    if (filePath.isEmpty() && !saveFile(true)) return false;  // assets live beside the project
+    const QDir folder = QFileInfo(filePath).absoluteDir();
+    folder.mkpath("assets/images");
+    const auto path = folder.filePath("assets/images/"
+        + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmsszzz") + ".png");
+    if (!image.save(path)) { QMessageBox::warning(this, "Image", "Cannot write " + path); return false; }
+    aas::Shape s;
+    s.name = name.left(40);
+    s.image = path;
+    s.pixels = image;
+    s.size = image.size().scaled(std::min(image.width(), scene.width), std::min(image.height(), scene.height),
+                                 Qt::KeepAspectRatio);
+    s.tracks[aas::X][frame] = key(scene.width / 2.0);
+    s.tracks[aas::Y][frame] = key(scene.height / 2.0);
+    const auto before = scene;
+    scene.shapes.push_back(s);
+    selected = int(scene.shapes.size()) - 1;
+    commit(before, "Add image");
+    return true;
+}
+
+QNetworkReply* MainWindow::await(QNetworkReply* reply) {
+    if (!reply) return nullptr;
+    QProgressDialog progress("Waiting for Google…", "Cancel", 0, 0, this);
+    progress.setWindowModality(Qt::WindowModal);
+    connect(&progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
+    QEventLoop loop;
+    connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    progress.show();
+    loop.exec();
+    reply->deleteLater();
+    return progress.wasCanceled() ? nullptr : reply;
+}
+
+void MainWindow::generateSpeech() {
+    stop();
+    aas::ai::SpeechRequest request;
+    request.apiKey = aas::ai::loadKey();
+    if (request.apiKey.isEmpty()) {
+        QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
+        return;
+    }
+    if (scene.audio.size() >= 8) { statusBar()->showMessage("Eight audio tracks at most", 5000); return; }
+    if (filePath.isEmpty() && !saveFile(true)) return;  // ask before spending money
+    QDialog dialog(this);
+    dialog.setWindowTitle("Generate voice");
+    auto* form = new QFormLayout(&dialog);
+    auto* text = new QPlainTextEdit(lastLine);
+    form->addRow("Words to speak", text);
+    auto* voice = new QComboBox;
+    voice->addItems(QString("Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe Enceladus Iapetus "
+        "Umbriel Algieba Despina Erinome Algenib Rasalgethi Laomedeia Achernar Alnilam Schedar Gacrux "
+        "Pulcherrima Achird Zubenelgenubi Vindemiatrix Sadachbia Sadaltager Sulafat").split(' '));
+    voice->setCurrentText(QSettings().value("google/voice", request.voice).toString());
+    form->addRow("Voice", voice);
+    auto* style = new QLineEdit;
+    style->setPlaceholderText("for example: cheerful, speaking slowly");
+    form->addRow("Style (optional)", style);
+    auto* model = new QComboBox;
+    model->addItems({"gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"});
+    form->addRow("Model", model);
+    form->addRow(new QLabel("Google may charge for each request."));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    const bool accepted = dialog.exec();
+    lastLine = text->toPlainText();  // kept for retry
+    if (!accepted || lastLine.trimmed().isEmpty()) return;
+    request.text = lastLine.trimmed();
+    request.voice = voice->currentText();
+    request.style = style->text().trimmed();
+    request.model = model->currentText();
+    QSettings().setValue("google/voice", request.voice);
+    if (!network) network = new QNetworkAccessManager(this);
+    auto* reply = await(aas::ai::requestSpeech(*network, request));
+    if (!reply) return;
+    const auto result = aas::ai::readSpeech(*reply);
+    if (!result) { QMessageBox::warning(this, "Generation failed", result.error()); return; }
+    const QDir folder = QFileInfo(filePath).absoluteDir();
+    folder.mkpath("assets/audio");
+    const auto path = folder.filePath("assets/audio/voice-"
+        + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmsszzz") + ".wav");
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(result.value()) != result.value().size() || !file.commit()) {
+        QMessageBox::warning(this, "Voice", "Cannot write " + path);
+        return;
+    }
+    const auto wave = aas::readWav(path);
+    if (!wave) { QMessageBox::warning(this, "Voice", wave.error()); return; }
+    const auto before = scene;
+    scene.audio.push_back({path, frame});  // starts at the playhead
+    commit(before, "Add voice");
+    statusBar()->showMessage(QString("Voice added at frame %1, lasting %2 frames")
+        .arg(frame).arg(qCeil(wave.value().seconds * scene.fps)), 8000);
+}
+
+void MainWindow::lipSync() {
+    stop();
+    const auto shapes = aas::mouthShapes(scene, selected);
+    if (shapes.size() < 2 || scene.audio.empty()) {
+        QMessageBox::information(this, "Lip-sync", "Select a group of at least two mouth shapes, ordered "
+            "closed (bottom) to widest (top), in a scene with dialogue audio.");
+        return;
+    }
+    QStringList names;
+    for (int i = 0; i < int(scene.audio.size()); ++i)
+        names << QString("%1. %2").arg(i + 1).arg(QFileInfo(scene.audio[i].path).fileName());
+    bool ok = true;
+    const auto chosen = names.size() == 1 ? names[0]
+        : QInputDialog::getItem(this, "Lip-sync", "Dialogue track", names, 0, false, &ok);
+    if (!ok) return;
+    const auto track = scene.audio[names.indexOf(chosen)];
+    const QStringList methods{"Loudness (mouths ordered closed to widest)",
+                              "Speech sounds with Rhubarb (mouths named A, B, C, D…)"};
+    const auto method = QInputDialog::getItem(this, "Lip-sync", "Method", methods, 0, false, &ok);
+    if (!ok) return;
+    std::vector<int> levels;
+    if (method == methods[1]) {
+        const auto program = findTool("rhubarb");
+        if (program.isEmpty()) return;
+        const auto language = QInputDialog::getItem(this, "Lip-sync", "Dialogue language",
+            {"English", "Another language"}, 0, false, &ok);
+        if (!ok) return;
+        QProgressDialog progress("Analysing speech…", "Cancel", 0, 0, this);
+        progress.setWindowModality(Qt::WindowModal);
+        progress.show();
+        const auto cues = aas::runRhubarb(program, track.path, language == "English", [&] {
+            QApplication::processEvents();
+            return !progress.wasCanceled();
+        });
+        const bool cancelled = progress.wasCanceled();
+        progress.close();
+        if (cancelled) return;
+        if (!cues) { QMessageBox::warning(this, "Lip-sync", cues.error()); return; }
+        const auto result = aas::cueLevels(scene, selected, cues.value(), track);
+        if (!result) { QMessageBox::warning(this, "Lip-sync", result.error()); return; }
+        levels = result.value();
+    }
+    if (levels.empty()) {
+        const auto wave = aas::readWav(track.path);
+        if (!wave) { QMessageBox::warning(this, "Lip-sync", wave.error()); return; }
+        levels = aas::mouthLevels(wave.value(), track, scene.fps, scene.frames, int(shapes.size()));
+    }
+    const bool animated = std::any_of(shapes.begin(), shapes.end(),
+        [&](int i) { return !scene.shapes[i].tracks[aas::Opacity].empty(); });
+    if (animated && QMessageBox::question(this, "Lip-sync",
+            "Replace the existing opacity animation of these mouth shapes?") != QMessageBox::Yes) return;
+    const auto before = scene;
+    aas::applyLipSync(scene, selected, levels);
+    commit(before, "Lip-sync");
+}
+
+void MainWindow::openStoryboard() {
+    stop();
+    if (filePath.isEmpty() && !saveFile(true)) return;
+    const auto folder = QFileInfo(filePath).absolutePath();
+    const auto loaded = aas::loadStoryboard(folder);
+    if (!loaded) { QMessageBox::warning(this, "Storyboard", loaded.error()); return; }
+    auto board = loaded.value();
+    StoryboardDialog dialog(board, [this](const QString& script) -> std::vector<aas::Panel> {
+        aas::ai::StoryboardRequest request;
+        request.script = script.left(100000);
+        request.apiKey = aas::ai::loadKey();
+        if (request.apiKey.isEmpty()) {
+            QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
+            return {};
+        }
+        if (!network) network = new QNetworkAccessManager(this);
+        auto* reply = await(aas::ai::requestStoryboard(*network, request));
+        if (!reply) return {};
+        const auto result = aas::ai::readStoryboard(*reply);
+        if (!result) { QMessageBox::warning(this, "Storyboard", result.error()); return {}; }
+        return aas::panelsFromJson(result.value());
+    }, [this, folder](const aas::Panel& panel) -> QString {
+        aas::ai::ImageRequest request;
+        request.apiKey = aas::ai::loadKey();
+        if (request.apiKey.isEmpty()) {
+            QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
+            return {};
+        }
+        const auto library = aas::loadCharacters(folder);
+        QStringList references;
+        request.prompt = aas::illustrationPrompt(panel,
+            library ? library.value() : std::vector<aas::Character>{}, references);
+        for (const auto& path : references.mid(0, aas::ai::ImageRequest::kMaxReferences))
+            if (const QImage image(path); !image.isNull()) request.references << image;
+        request.aspect = scene.width > scene.height ? "16:9" : scene.width < scene.height ? "9:16" : "1:1";
+        request.model = QSettings().value("google/model", request.model).toString();
+        if (!network) network = new QNetworkAccessManager(this);
+        auto* reply = await(aas::ai::requestImage(*network, request));
+        if (!reply) return {};
+        const auto result = aas::ai::readImage(*reply);
+        if (!result) { QMessageBox::warning(this, "Storyboard", result.error()); return {}; }
+        QDir(folder).mkpath("assets/storyboard");
+        const auto path = folder + "/assets/storyboard/"
+            + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmsszzz") + ".png";
+        if (!result.value().save(path)) { QMessageBox::warning(this, "Storyboard", "Cannot write " + path); return {}; }
+        return path;
+    }, this);
+    const bool create = dialog.exec() == QDialog::Accepted;
+    dialog.read();
+    if (create) {  // one new scene per approved panel that has none yet
+        auto all = project();
+        const auto exists = [&](const QString& name) {
+            return std::any_of(all.begin(), all.end(), [&](const aas::Scene& s) { return s.name == name; });
+        };
+        const auto first = all.size();
+        int number = 1;
+        for (auto& panel : board.panels) {
+            if (!panel.approved || (!panel.link.isEmpty() && exists(panel.link))) continue;
+            auto next = aas::sceneFromPanel(panel, scene);
+            do next.name = QString("Shot %1: %2").arg(number++).arg(panel.title.left(60));
+            while (exists(next.name));
+            panel.link = next.name;
+            all.push_back(next);
+        }
+        if (all.size() > first) changeScenes(all, int(first), "Create scenes from storyboard");
+    }
+    const auto saved = aas::saveStoryboard(folder, board);
+    if (!saved) QMessageBox::warning(this, "Storyboard", saved.error());
+}
+
+void MainWindow::editCharacter() {
+    if (filePath.isEmpty() && !saveFile(true)) return;
+    const auto folder = QFileInfo(filePath).absolutePath();
+    const auto loaded = aas::loadCharacters(folder);
+    if (!loaded) { QMessageBox::warning(this, "Characters", loaded.error()); return; }
+    auto all = loaded.value();
+    QStringList names;
+    for (const auto& c : all) names << c.name;
+    bool ok = false;
+    const auto name = QInputDialog::getItem(this, "Characters", "Choose one, or type a new name",
+                                            names, 0, true, &ok).trimmed();
+    if (!ok || name.isEmpty()) return;
+    const int at = names.indexOf(name);
+    aas::Character c = at < 0 ? aas::Character{name, {}, {}, {}, {}, {}, {}, {}} : all[at];
+    QDialog dialog(this);
+    dialog.setWindowTitle(name);
+    auto* form = new QFormLayout(&dialog);
+    const auto field = [&](const char* label, const QString& text) {
+        auto* edit = new QLineEdit(text);
+        form->addRow(label, edit);
+        return edit;
+    };
+    auto* description = field("Description", c.description);
+    auto* clothing = field("Clothing", c.clothing);
+    auto* colors = field("Color palette", c.colors);
+    auto* face = field("Facial features", c.face);
+    auto* style = field("Style", c.style);
+    auto* images = new QListWidget;
+    images->addItems(c.images);
+    form->addRow("Reference images", images);
+    auto* add = new QPushButton("Add images…");
+    auto* clear = new QPushButton("Clear images");
+    auto* remove = new QCheckBox("Delete this character");
+    form->addRow(add);
+    form->addRow(clear);
+    form->addRow(remove);
+    connect(add, &QPushButton::clicked, &dialog, [&] {
+        for (const auto& p : QFileDialog::getOpenFileNames(&dialog, "References", {}, "Images (*.png *.jpg *.jpeg)"))
+            if (images->count() < aas::ai::ImageRequest::kMaxReferences) images->addItem(p);
+    });
+    connect(clear, &QPushButton::clicked, images, &QListWidget::clear);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (!dialog.exec()) return;
+    c.description = description->text();
+    c.clothing = clothing->text();
+    c.colors = colors->text();
+    c.face = face->text();
+    c.style = style->text();
+    c.images.clear();
+    for (int i = 0; i < images->count(); ++i) c.images << images->item(i)->text();
+    if (at < 0) all.push_back(c);
+    else all[at] = c;
+    if (remove->isChecked()) all.erase(all.begin() + (at < 0 ? int(all.size()) - 1 : at));
+    const auto saved = aas::saveCharacters(folder, all);
+    if (!saved) QMessageBox::warning(this, "Characters", saved.error());
+}
+
+void MainWindow::generateImage() {
+    stop();
+    aas::ai::ImageRequest request;
+    request.apiKey = aas::ai::loadKey();
+    if (request.apiKey.isEmpty()) {
+        QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
+        return;
+    }
+    if (filePath.isEmpty() && !saveFile(true)) return;  // ask before spending money
+    QDialog dialog(this);
+    dialog.setWindowTitle("Generate image");
+    auto* form = new QFormLayout(&dialog);
+    auto* prompt = new QPlainTextEdit(lastPrompt);
+    form->addRow("Description", prompt);
+    const auto folder = QFileInfo(filePath).absolutePath();
+    const auto library = aas::loadCharacters(folder);
+    auto characters = library ? library.value() : std::vector<aas::Character>{};
+    auto* character = new QComboBox;
+    character->addItem("(none)");
+    for (const auto& c : characters) character->addItem(c.name);
+    form->addRow("Character", character);
+    auto* aspect = new QComboBox;
+    aspect->addItems({"1:1", "16:9", "9:16", "4:3", "3:4"});
+    form->addRow("Aspect ratio", aspect);
+    auto* model = new QLineEdit(QSettings().value("google/model", request.model).toString());
+    form->addRow("Model", model);
+    auto* references = new QListWidget;
+    references->addItems(lastReferences);
+    form->addRow("References (sent to Google)", references);
+    // Choosing a character replaces the references with its saved images.
+    connect(character, &QComboBox::activated, &dialog, [&](int i) {
+        references->clear();
+        if (i > 0) references->addItems(characters[i - 1].images.mid(0, aas::ai::ImageRequest::kMaxReferences));
+    });
+    const auto addReference = [&](const QString& path) {
+        if (!path.isEmpty() && references->count() < aas::ai::ImageRequest::kMaxReferences) references->addItem(path);
+    };
+    const auto button = [&](const QString& text, auto action) {
+        auto* b = new QPushButton(text);
+        form->addRow(b);
+        connect(b, &QPushButton::clicked, &dialog, action);
+    };
+    button("Add reference files…", [&] {
+        for (const auto& p : QFileDialog::getOpenFileNames(&dialog, "References", {}, "Images (*.png *.jpg *.jpeg)"))
+            addReference(p);
+    });
+    button("Add selected image layer", [&] { if (selected >= 0) addReference(scene.shapes[selected].image); });
+    button("Clear references", [&] { references->clear(); });
+    form->addRow(new QLabel("Google may charge for each request."));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    const bool accepted = dialog.exec();
+    lastPrompt = prompt->toPlainText();  // kept even when cancelled
+    lastReferences.clear();
+    for (int i = 0; i < references->count(); ++i) lastReferences << references->item(i)->text();
+    if (!accepted || lastPrompt.trimmed().isEmpty()) return;
+    for (const auto& path : lastReferences) {
+        const QImage image(path);
+        if (image.isNull()) {
+            QMessageBox::warning(this, "Generate image", "Cannot read reference " + path);
+            return;
+        }
+        request.references << image;
+    }
+    const int chosen = character->currentIndex() - 1;
+    request.prompt = chosen < 0 ? lastPrompt : characters[chosen].promptText() + "\n\n" + lastPrompt;
+    request.aspect = aspect->currentText();
+    request.model = model->text().trimmed();
+    QSettings().setValue("google/model", request.model);
+    if (!network) network = new QNetworkAccessManager(this);
+    auto* reply = aas::ai::requestImage(*network, request);
+    if (!reply) return;
+    QProgressDialog progress("Waiting for Google…", "Cancel", 0, 0, this);
+    progress.setWindowModality(Qt::WindowModal);
+    connect(&progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
+    QEventLoop loop;
+    connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    progress.show();
+    loop.exec();
+    const bool cancelled = progress.wasCanceled();
+    progress.close();
+    const auto result = aas::ai::readImage(*reply);
+    reply->deleteLater();
+    if (!result) {
+        if (!cancelled) QMessageBox::warning(this, "Generation failed", result.error());
+    } else if (addImage(result.value(), lastPrompt.simplified()) && chosen >= 0) {
+        characters[chosen].history << lastPrompt;
+        const auto saved = aas::saveCharacters(folder, characters);
+        if (!saved) statusBar()->showMessage(saved.error(), 8000);
+    }
+}
+
+void MainWindow::exportVideo() {
+    stop();
+    const QString ffmpeg = findFfmpeg();
+    if (ffmpeg.isEmpty()) return;
+    QFileDialog d(this, "Export MP4", {}, "MP4 video (*.mp4)");
+    d.setAcceptMode(QFileDialog::AcceptSave);
+    d.setDefaultSuffix("mp4");
+    if (!d.exec()) return;
+    QProgressDialog progress("Rendering and encoding…", "Cancel", 0, scene.frames + 1, this);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(0);
+    const auto r = aas::exportMp4(scene, ffmpeg, d.selectedFiles().value(0), [&](int done) {
+        progress.setValue(done);
+        QApplication::processEvents();
+        return !progress.wasCanceled();
+    });
+    if (r) {
+        statusBar()->showMessage("Video exported", 8000);
+    } else if (!progress.wasCanceled())
+        QMessageBox::warning(this, "Export failed", r.error());
+}
+
+void MainWindow::closeEvent(QCloseEvent* e) {
+    if (!maybeSave()) return e->ignore();
+    autosaveTimer.stop();
+    recovery->discard();
+    QSettings().setValue("window/geometry", saveGeometry());
+    QSettings().setValue("window/state", saveState());
+    e->accept();
+}

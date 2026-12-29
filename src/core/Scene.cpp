@@ -1,0 +1,610 @@
+#include "core/Scene.h"
+#include <QDir>
+#include <QFileInfo>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QScopeGuard>
+#include <QtMath>
+#include <cmath>
+
+namespace aas {
+namespace {
+double bezier(double a, double b, double t) {  // cubic from 0 to 1
+    const double v = 1 - t;
+    return 3 * v * v * t * a + 3 * v * t * t * b + t * t * t;
+}
+double valueAt(const Track& t, int frame, double fallback) {
+    if (t.empty()) return fallback;
+    auto next = t.upper_bound(frame);
+    if (next == t.begin()) return next->second.value;
+    const auto prev = std::prev(next);
+    if (next == t.end()) return prev->second.value;
+    double u = double(frame - prev->first) / (next->first - prev->first);
+    switch (prev->second.interp) {
+    case Interp::Constant: u = 0; break;
+    case Interp::Linear: break;
+    case Interp::EaseIn: u = u * u; break;
+    case Interp::EaseOut: u = u * (2 - u); break;
+    case Interp::EaseInOut: u = u * u * (3 - 2 * u); break;
+    case Interp::Bezier: {
+        const auto& h = prev->second.handles;
+        double lo = 0, hi = 1;  // bisect for the curve time whose x equals u
+        for (int i = 0; i < 40; ++i) {
+            const double mid = (lo + hi) / 2;
+            (bezier(h[0], h[2], mid) < u ? lo : hi) = mid;
+        }
+        u = bezier(h[1], h[3], lo);
+        break;
+    }
+    }
+    return prev->second.value + u * (next->second.value - prev->second.value);
+}
+
+}
+
+double Shape::at(Prop p, int frame) const {
+    const double v = valueAt(tracks[p], frame, kDefaults[p]);
+    if (p == Rotation) return limit(v);
+    if (p == Blur) return std::clamp(v, 0.0, 100.0);
+    if (p == Shadow) return std::clamp(v, 0.0, 1.0);
+    return p == Scale || p == Opacity ? std::max(v, 0.0) : v;  // handles may overshoot
+}
+
+QColor Shape::colorAt(int frame) const {
+    const auto channel = [&](int i, int base) {
+        return std::clamp(qRound(valueAt(rgb[i], frame, base)), 0, 255);
+    };
+    return QColor(channel(0, color.red()), channel(1, color.green()), channel(2, color.blue()), color.alpha());
+}
+
+QPainterPath Shape::path() const {
+    QPainterPath path;
+    if (nodes.empty()) return path;
+    path.moveTo(nodes[0].p);
+    const size_t n = nodes.size();
+    for (size_t i = 1; i < n + closed; ++i) {
+        const Node &a = nodes[i - 1], &b = nodes[i % n];
+        path.cubicTo(a.p + a.out, b.p + b.in, b.p);
+    }
+    if (closed) path.closeSubpath();
+    return path;
+}
+
+QPainterPath Shape::outline() const {
+    QPainterPath out = path();
+    if (!stroke.isEmpty()) out.addPolygon(stroke);
+    else if (nodes.empty() && ellipse) out.addEllipse(localRect());
+    else if (nodes.empty()) out.addRect(localRect());
+    return out;
+}
+
+QRectF Shape::localRect() const {
+    if (!nodes.empty()) return path().boundingRect().adjusted(-3, -3, 3, 3);
+    return {QPointF(-size.width() / 2, -size.height() / 2), size};
+}
+
+bool Shape::insertNode(const QPointF& near, double tolerance) {
+    const size_t n = nodes.size();
+    const auto mix = [](QPointF a, QPointF b, double t) { return a + (b - a) * t; };
+    size_t best = 0;
+    double bestT = 0, bestD = tolerance;
+    for (size_t i = 0; n > 1 && i < n - 1 + closed; ++i) {
+        const Node &a = nodes[i], &b = nodes[(i + 1) % n];
+        for (int k = 1; k < 200; ++k) {
+            const double t = k / 200.0, v = 1 - t;
+            const QPointF q = v * v * v * a.p + 3 * v * v * t * (a.p + a.out)
+                + 3 * v * t * t * (b.p + b.in) + t * t * t * b.p;
+            const double d = QLineF(q, near).length();
+            if (d < bestD) { bestD = d; best = i; bestT = t; }
+        }
+    }
+    if (bestT == 0) return false;
+    Node &a = nodes[best], &b = nodes[(best + 1) % n];
+    const QPointF p1 = a.p + a.out, p2 = b.p + b.in;
+    const QPointF q = mix(a.p, p1, bestT), r = mix(p1, p2, bestT), s = mix(p2, b.p, bestT);
+    const QPointF d = mix(q, r, bestT), e = mix(r, s, bestT), f = mix(d, e, bestT);
+    a.out = q - a.p;
+    b.in = s - b.p;
+    nodes.insert(nodes.begin() + best + 1, {f, d - f, e - f});
+    return true;
+}
+
+std::set<int> Shape::keyFrames() const {
+    std::set<int> frames;
+    for (const auto& t : tracks) for (const auto& [f, k] : t) frames.insert(f);
+    for (const auto& t : rgb) for (const auto& [f, k] : t) frames.insert(f);
+    return frames;
+}
+
+bool Shape::moveKeys(int from, int to) {
+    const auto frames = keyFrames();
+    if (from == to || !frames.count(from) || frames.count(to)) return false;
+    const auto move = [&](Track& t) {
+        if (auto node = t.extract(from)) { node.key() = to; t.insert(std::move(node)); }
+    };
+    for (auto& t : tracks) move(t);
+    for (auto& t : rgb) move(t);
+    return true;
+}
+
+QTransform Shape::transform(int frame) const {
+    QTransform t;
+    t.translate(pivot.x() + at(X, frame), pivot.y() + at(Y, frame));
+    t.rotate(at(Rotation, frame));
+    t.scale(at(Scale, frame), at(Scale, frame));
+    t.translate(-pivot.x(), -pivot.y());
+    return t;
+}
+
+int Scene::parentIndex(int i) const {
+    if (shapes[i].parent)
+        for (int j = 0; j < int(shapes.size()); ++j)
+            if (j != i && shapes[j].id == shapes[i].parent && (shapes[j].group || shapes[j].bone)) return j;
+    return -1;
+}
+int Scene::depth(int i) const {
+    int d = 0;
+    while ((i = parentIndex(i)) >= 0) ++d;
+    return d;
+}
+QPainterPath Scene::canvasPath(int i, int frame) const {
+    const Shape& s = shapes[i];
+    QPainterPath path = world(i, frame).map(s.outline());
+    struct Bone { QLineF rest; QTransform pose; };
+    std::vector<Bone> bones;
+    for (int k = 0; k < int(shapes.size()); ++k)
+        if (shapes[k].bone && std::find(s.skin.begin(), s.skin.end(), shapes[k].id) != s.skin.end())
+            bones.push_back({{shapes[k].pivot, shapes[k].pivot + shapes[k].tip}, world(k, frame)});
+    if (bones.empty()) return path;
+    for (int e = 0; e < path.elementCount(); ++e) {
+        const QPointF q = path.elementAt(e);
+        QPointF sum;
+        double total = 0;
+        for (const auto& b : bones) {  // nearer bones weigh much more
+            const QPointF along = b.rest.p2() - b.rest.p1();
+            const double t = std::clamp(QPointF::dotProduct(q - b.rest.p1(), along)
+                / std::max(QPointF::dotProduct(along, along), 1e-9), 0.0, 1.0);
+            const double d = QLineF(q, b.rest.pointAt(t)).length();
+            const double w = 1 / (d * d * d * d + 1);
+            sum += w * b.pose.map(q);
+            total += w;
+        }
+        path.setElementPositionAt(e, sum.x() / total, sum.y() / total);
+    }
+    return path;
+}
+bool Scene::bind(int i, const std::vector<int>& bones, int frame) {
+    if (bones.empty() || shapes[i].bone || shapes[i].group || shapes[i].parent
+        || !shapes[i].image.isEmpty()) return false;
+    std::vector<int> ids;
+    for (int k : bones) {
+        if (!shapes[k].bone || !world(k, frame).isIdentity()) return false;
+        ids.push_back(shapes[k].id);
+    }
+    shapes[i].skin = ids;
+    return true;
+}
+void Scene::pruneSkin() {
+    std::set<int> alive;
+    for (const auto& s : shapes) if (s.bone) alive.insert(s.id);
+    for (auto& s : shapes) std::erase_if(s.skin, [&](int id) { return !alive.count(id); });
+}
+bool Scene::isMask(int i) const {
+    const int up = parentIndex(i);
+    return shapes[i].mask && up >= 0 && shapes[up].group;
+}
+std::vector<int> Scene::masksOn(int i) const {
+    std::vector<int> out;
+    for (int up; (up = parentIndex(i)) >= 0; i = up)
+        for (int k = 0; k < int(shapes.size()); ++k)
+            if (k != i && isMask(k) && parentIndex(k) == up) out.push_back(k);
+    return out;
+}
+QTransform Scene::world(int i, int frame) const {
+    QTransform t = shapes[i].transform(frame);
+    while ((i = parentIndex(i)) >= 0) t *= shapes[i].transform(frame);
+    return t;
+}
+double Scene::opacity(int i, int frame) const {
+    double o = 1;
+    for (; i >= 0; i = parentIndex(i)) o *= std::min(shapes[i].at(Opacity, frame), 1.0);
+    return o;
+}
+QRectF Scene::bounds(int i, int frame) const {
+    const auto& s = shapes[i];
+    if (skinned(i)) return canvasPath(i, frame).boundingRect().adjusted(-3, -3, 3, 3);
+    if (!s.group && !s.bone) return world(i, frame).mapRect(s.localRect());
+    QRectF r;
+    if (s.bone) r = world(i, frame).mapRect(QRectF(s.pivot, s.pivot + s.tip).normalized());
+    for (int j = 0; j < int(shapes.size()); ++j)
+        if (parentIndex(j) == i) r = r.united(bounds(j, frame));
+    return r;
+}
+int Scene::group(const std::set<int>& members, int frame) {
+    if (members.empty() || *members.begin() < 0 || *members.rbegin() >= int(shapes.size())) return -1;
+    const int parent = shapes[*members.begin()].parent;
+    int next = 1, number = 1;
+    for (const auto& s : shapes) { next = std::max(next, s.id + 1); number += s.group; }
+    Shape g;
+    g.group = true;
+    g.id = next;
+    g.parent = parent;
+    g.name = QString("Group %1").arg(number);
+    QRectF area;
+    for (int i : members) {
+        if (shapes[i].parent != parent) return -1;  // only siblings
+        area = area.united(bounds(i, frame));
+    }
+    // The pivot lives in the parent's coordinates.
+    const int p = parentIndex(*members.begin());
+    g.pivot = p < 0 ? area.center() : world(p, frame).inverted().map(area.center());
+    for (int i : members) shapes[i].parent = g.id;
+    const int at = *members.rbegin() + 1;
+    shapes.insert(shapes.begin() + at, g);
+    return at;
+}
+bool Scene::ungroup(int i) {
+    if (i < 0 || !shapes[i].group || !shapes[i].keyFrames().empty()) return false;
+    for (auto& child : shapes)
+        if (child.parent == shapes[i].id) child.parent = shapes[i].parent;
+    shapes.erase(shapes.begin() + i);
+    return true;
+}
+bool Scene::attach(int i, int boneIndex, int frame) {
+    if (!shapes[boneIndex].bone || shapes[i].bone || shapes[i].parent
+        || !world(boneIndex, frame).isIdentity()) return false;
+    for (int up = boneIndex; up >= 0; up = parentIndex(up))
+        if (up == i) return false;  // would make a loop
+    shapes[i].parent = shapes[boneIndex].id;
+    return true;
+}
+std::pair<double, double> Scene::ik(int i, QPointF target, int frame) const {
+    const int up = parentIndex(i), top = parentIndex(up);
+    const Shape &child = shapes[i], &root = shapes[up];
+    if (top >= 0) target = world(top, frame).inverted().map(target);
+    const QPointF joint = root.pivot + QPointF(root.at(X, frame), root.at(Y, frame));
+    const QPointF first = child.pivot + QPointF(child.at(X, frame), child.at(Y, frame)) - root.pivot;
+    const QPointF to = target - joint;
+    const auto angle = [](QPointF v) { return std::atan2(v.y(), v.x()); };
+    const double a = std::hypot(first.x(), first.y()), b = std::hypot(child.tip.x(), child.tip.y());
+    const double d = std::clamp(std::hypot(to.x(), to.y()), std::abs(a - b), a + b);
+    double bend = std::acos(std::clamp((d * d - a * a - b * b) / std::max(2 * a * b, 1e-9), -1.0, 1.0));
+    const double now = angle(child.tip) + child.at(Rotation, frame) * M_PI / 180 - angle(first);
+    if (std::sin(now) < 0) bend = -bend;  // keep the elbow on the same side
+    const auto solve = [&](double elbow) {
+        // Pick the equivalent angle nearest the allowed range, or the current pose.
+        const auto closest = [&](double v, const Shape& s) {
+            const double ref = s.limited ? (s.minAngle + s.maxAngle) / 2 : s.at(Rotation, frame);
+            return v + 360 * std::round((ref - v) / 360);
+        };
+        const double dir = angle(to) - std::atan2(b * std::sin(elbow), a + b * std::cos(elbow));
+        const double r1 = (dir - angle(first)) * 180 / M_PI;
+        const double r2 = (dir + elbow - angle(child.tip)) * 180 / M_PI - r1;
+        return std::pair(closest(r1, root), closest(r2, child));
+    };
+    const auto allowed = [&](const std::pair<double, double>& r) {
+        return root.limit(r.first) == r.first && child.limit(r.second) == r.second;
+    };
+    auto result = solve(bend);
+    if (!allowed(result) && allowed(solve(-bend))) result = solve(-bend);
+    return {root.limit(result.first), child.limit(result.second)};
+}
+void Scene::remove(int i) {
+    const Shape gone = shapes[i];
+    shapes.erase(shapes.begin() + i);
+    if (!gone.group && !gone.bone) return;
+    const auto prune = qScopeGuard([this] { pruneSkin(); });
+    for (int j = int(shapes.size()) - 1; j >= 0; --j) {
+        if (j >= int(shapes.size()) || !gone.id || shapes[j].parent != gone.id) continue;
+        if (gone.bone && !shapes[j].bone) shapes[j].parent = gone.parent;  // keep the artwork
+        else { remove(j); j = int(shapes.size()); }
+    }
+}
+
+std::vector<int> Scene::subtree(int i) const {
+    std::vector<int> out;
+    for (int j = 0; j < int(shapes.size()); ++j)
+        for (int up = j; up >= 0; up = parentIndex(up))
+            if (up == i) { out.push_back(j); break; }
+    return out;
+}
+int Scene::insert(std::vector<Shape> parts, int at) {
+    if (parts.empty()) return -1;
+    int next = 1;
+    for (const auto& s : shapes) next = std::max(next, s.id + 1);
+    std::map<int, int> ids;
+    for (auto& s : parts)
+        if (s.id) { ids[s.id] = next; s.id = next++; }
+    int root = 0;
+    for (int k = 0; k < int(parts.size()); ++k) {
+        auto& s = parts[k];
+        if (const auto found = ids.find(s.parent); found != ids.end()) s.parent = found->second;
+        else root = k;
+        for (int& bone : s.skin)
+            if (const auto found = ids.find(bone); found != ids.end()) bone = found->second;
+    }
+    shapes.insert(shapes.begin() + at, parts.begin(), parts.end());
+    return at + root;
+}
+
+namespace {
+// Three box passes per axis approximate a Gaussian. Pixels are premultiplied.
+void blur(QImage& image, int radius) {
+    if (radius < 1) return;
+    const int w = image.width(), h = image.height(), size = 2 * radius + 1;
+    std::vector<quint32> line(std::max(w, h));
+    const auto pass = [&](quint32* px, int count, int step) {
+        for (int i = 0; i < count; ++i) line[i] = px[i * step];
+        unsigned sum[4]{};
+        const auto add = [&](int i, int sign) {
+            if (i < 0 || i >= count) return;  // outside is transparent
+            for (int ch = 0; ch < 4; ++ch) sum[ch] += sign * int((line[i] >> (8 * ch)) & 255);
+        };
+        for (int i = -radius; i <= radius; ++i) add(i, 1);
+        for (int i = 0; i < count; ++i) {
+            px[i * step] = (sum[0] / size) | (sum[1] / size) << 8 | (sum[2] / size) << 16 | (sum[3] / size) << 24;
+            add(i - radius, -1);
+            add(i + radius + 1, 1);
+        }
+    };
+    auto* bits = reinterpret_cast<quint32*>(image.bits());
+    for (int n = 0; n < 3; ++n) {
+        for (int y = 0; y < h; ++y) pass(bits + y * w, w, 1);
+        for (int x = 0; x < w; ++x) pass(bits + x, h, w);
+    }
+}
+
+void drawShape(QPainter& p, const Shape& s, int frame, const QPainterPath& path) {
+    if (!s.image.isEmpty()) {
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        if (!s.pixels.isNull()) return p.drawImage(s.localRect(), s.pixels);
+        p.setPen(QPen(Qt::red, 3));  // missing file
+        p.setBrush(Qt::lightGray);
+        p.drawRect(s.localRect());
+        return p.drawLine(s.localRect().topLeft(), s.localRect().bottomRight());
+    }
+    if (s.filled()) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(s.colorAt(frame));
+        p.drawPath(path);
+    } else
+        p.strokePath(path, QPen(s.colorAt(frame), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+}
+}
+
+void paint(QPainter& p, const Scene& scene, int frame) {
+    p.setRenderHint(QPainter::Antialiasing);
+    for (int i = 0; i < int(scene.shapes.size()); ++i) {
+        const auto& s = scene.shapes[i];
+        if (s.group || s.bone || scene.isMask(i)) continue;
+        p.save();
+        for (int k : scene.masksOn(i))  // set before the shape's own transform
+            p.setClipPath(scene.canvasPath(k, frame), Qt::IntersectClip);
+        const double soft = s.at(Blur, frame), shadow = s.at(Shadow, frame);
+        // A skinned outline is already in canvas coordinates.
+        const QTransform world = scene.skinned(i) ? QTransform() : scene.world(i, frame);
+        const QPainterPath shape = scene.skinned(i) ? scene.canvasPath(i, frame) : s.outline();
+        p.setOpacity(scene.opacity(i, frame));
+        if (soft <= 0 && shadow <= 0) {
+            p.setTransform(world, true);
+            drawShape(p, s, frame, shape);
+        } else {  // filtered shapes go through an offscreen image at scene resolution
+            const double pad = soft + 24;
+            const QRect area = (scene.bounds(i, frame).adjusted(-pad, -pad, pad, pad)
+                & QRectF(-pad, -pad, scene.width + 2 * pad, scene.height + 2 * pad)).toAlignedRect();
+            if (!area.isEmpty()) {
+                QImage layer(area.size(), QImage::Format_ARGB32_Premultiplied);
+                layer.fill(Qt::transparent);
+                QPainter lp(&layer);
+                lp.setRenderHint(QPainter::Antialiasing);
+                lp.setTransform(world * QTransform::fromTranslate(-area.x(), -area.y()));
+                drawShape(lp, s, frame, shape);
+                lp.end();
+                if (shadow > 0) {
+                    QImage dark = layer;
+                    QPainter dp(&dark);
+                    dp.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                    dp.fillRect(dark.rect(), QColor(0, 0, 0, qRound(160 * shadow)));
+                    dp.end();
+                    blur(dark, 3);
+                    p.drawImage(area.topLeft() + QPoint(10, 10), dark);
+                }
+                blur(layer, qRound(soft / 3));
+                p.drawImage(area.topLeft(), layer);
+            }
+        }
+        p.restore();
+    }
+}
+
+namespace {
+QJsonArray toJson(const Track& t) {
+    QJsonArray keys;
+    for (const auto& [f, k] : t) {
+        QJsonArray key{f, k.value, int(k.interp)};
+        if (k.interp == Interp::Bezier)
+            for (double h : k.handles) key.append(h);
+        keys.append(key);
+    }
+    return keys;
+}
+bool fromJson(const QJsonValue& v, Track& t) {
+    for (const auto& kv : v.toArray()) {
+        const auto k = kv.toArray();
+        const int interp = k[2].toInt(-1);
+        if (interp < 0 || interp > int(Interp::Bezier)
+            || k.size() != (interp == int(Interp::Bezier) ? 7 : 3)) return false;
+        Key key{k[1].toDouble(), Interp(interp)};
+        if (key.interp == Interp::Bezier)
+            for (int i = 0; i < 4; ++i)
+                key.handles[i] = i % 2 ? k[3 + i].toDouble() : std::clamp(k[3 + i].toDouble(), 0.0, 1.0);
+        t[k[0].toInt()] = key;
+    }
+    return true;
+}
+}
+
+namespace {
+QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
+    QJsonArray shapes;
+    for (const auto& s : scene.shapes) {
+        QJsonArray tracks;
+        for (const auto& t : s.tracks) tracks.append(toJson(t));
+        const QJsonArray rgb{toJson(s.rgb[0]), toJson(s.rgb[1]), toJson(s.rgb[2])};
+        QJsonArray stroke;
+        for (const auto& pt : s.stroke) stroke.append(QJsonArray{pt.x(), pt.y()});
+        QJsonArray skin;
+        for (int id : s.skin) skin.append(id);
+        QJsonArray nodes;
+        for (const auto& n : s.nodes)
+            nodes.append(QJsonArray{n.p.x(), n.p.y(), n.in.x(), n.in.y(), n.out.x(), n.out.y()});
+        shapes.append(QJsonObject{{"image", s.image.isEmpty() ? QString() : folder.relativeFilePath(s.image)}, {"skin", skin}, {"mask", s.mask}, {"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
+            {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
+            {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
+            {"h", s.size.height()}, {"tracks", tracks}});
+    }
+    QJsonArray audio;
+    for (const auto& t : scene.audio)
+        audio.append(QJsonObject{{"path", folder.relativeFilePath(t.path)}, {"start", t.start}, {"volume", t.volume},
+            {"trimIn", t.trimIn}, {"trimOut", t.trimOut}, {"fadeIn", t.fadeIn}, {"fadeOut", t.fadeOut}});
+    return {{"audioTracks", audio},
+        {"name", scene.name}, {"width", scene.width}, {"height", scene.height},
+        {"fps", scene.fps}, {"frames", scene.frames}, {"shapes", shapes}};
+}
+
+Result<Scene> sceneFromJson(const QJsonObject& root) {
+    Scene sc;
+    sc.name = root["name"].toString();
+    sc.width = root["width"].toInt();
+    sc.height = root["height"].toInt();
+    sc.fps = root["fps"].toInt();
+    sc.frames = root["frames"].toInt();
+    const auto in = [](int v, int max) { return v >= 1 && v <= max; };
+    if (!in(sc.width, 8192) || !in(sc.height, 8192)
+        || !in(sc.fps, 240) || !in(sc.frames, 100000))
+        return Result<Scene>::fail("Not a supported project");
+    for (const auto& v : root["shapes"].toArray()) {
+        const auto o = v.toObject();
+        Shape s;
+        s.name = o["name"].toString();
+        s.ellipse = o["ellipse"].toBool();
+        s.group = o["group"].toBool();
+        s.closed = o["closed"].toBool();
+        s.bone = o["bone"].toBool();
+        s.mask = o["mask"].toBool();
+        s.image = o["image"].toString();  // resolved by loadProject
+        for (const auto& id : o["skin"].toArray()) s.skin.push_back(id.toInt());
+        s.limited = o["limited"].toBool();
+        s.minAngle = o["min"].toDouble(-180);
+        s.maxAngle = o["max"].toDouble(180);
+        if (s.minAngle > s.maxAngle) return Result<Scene>::fail("Damaged joint limits: " + s.name);
+        s.tip = {o["tx"].toDouble(), o["ty"].toDouble()};
+        for (const auto& value : o["nodes"].toArray()) {
+            const auto n = value.toArray();
+            if (n.size() != 6) return Result<Scene>::fail("Damaged path: " + s.name);
+            s.nodes.push_back({{n[0].toDouble(), n[1].toDouble()}, {n[2].toDouble(), n[3].toDouble()},
+                               {n[4].toDouble(), n[5].toDouble()}});
+        }
+        s.id = o["id"].toInt();
+        s.parent = o["parent"].toInt();
+        s.pivot = {o["px"].toDouble(), o["py"].toDouble()};
+        s.color = QColor(o["color"].toString());
+        s.size = {o["w"].toDouble(), o["h"].toDouble()};
+        for (const auto& pt : o["stroke"].toArray())
+            s.stroke << QPointF(pt.toArray()[0].toDouble(), pt.toArray()[1].toDouble());
+        const auto tracks = o["tracks"].toArray();
+        if (tracks.size() < 5 || tracks.size() > PropCount || !s.color.isValid())
+            return Result<Scene>::fail("Damaged shape: " + s.name);
+        bool good = true;
+        for (int p = 0; p < PropCount; ++p) good &= fromJson(tracks[p], s.tracks[p]);
+        for (int i = 0; i < 3; ++i) good &= fromJson(o["rgb"].toArray()[i], s.rgb[i]);
+        if (!good) return Result<Scene>::fail("Damaged keyframe in " + s.name);
+        sc.shapes.push_back(std::move(s));
+    }
+    std::set<int> ids;
+    for (int i = 0; i < int(sc.shapes.size()); ++i) {
+        const auto& s = sc.shapes[i];
+        if ((s.id && !ids.insert(s.id).second) || (s.parent && sc.parentIndex(i) < 0))
+            return Result<Scene>::fail("Damaged group: " + s.name);
+        int steps = 0;
+        for (int up = i; up >= 0; up = sc.parentIndex(up))
+            if (++steps > int(sc.shapes.size())) return Result<Scene>::fail("Parent loop: " + s.name);
+    }
+    return Result<Scene>::ok(std::move(sc));
+}
+}  // namespace
+
+Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
+    QJsonArray list;
+    for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
+    const auto data = QJsonDocument(QJsonObject{{"version", 16}, {"scenes", list}}).toJson();
+    QSaveFile file(path);  // atomic: the old file survives a failed write
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+        return Result<bool>::fail(file.errorString());
+    return Result<bool>::ok(true);
+}
+
+Result<std::vector<Scene>> loadProject(const QString& path) {
+    using Out = Result<std::vector<Scene>>;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
+    const auto root = QJsonDocument::fromJson(file.readAll()).object();
+    const int version = root["version"].toInt();
+    if (version < 1 || version > 16) return Out::fail("Not a supported project");
+    // Before version 9 the file was a single scene.
+    const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
+    if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");
+    std::vector<Scene> scenes;
+    for (const auto& item : list) {
+        auto r = sceneFromJson(item.toObject());
+        if (!r) return Out::fail(r.error());
+        auto scene = r.value();
+        const auto object = item.toObject();
+        auto tracks = object["audioTracks"].toArray();
+        if (const auto single = object["audio"].toString(); !single.isEmpty())  // versions 12 and 13
+            tracks = {QJsonObject{{"path", single}, {"start", object["audioStart"]}, {"volume", object["volume"]}}};
+        if (tracks.size() > 8) return Out::fail("Too many audio tracks");
+        for (const auto& value : tracks) {
+            const auto t = value.toObject();
+            scene.audio.push_back({QDir::cleanPath(QFileInfo(path).absoluteDir().absoluteFilePath(t["path"].toString())),
+                std::clamp(t["start"].toInt(), 0, 100000), std::clamp(t["volume"].toDouble(1), 0.0, 1.0),
+                std::max(0.0, t["trimIn"].toDouble()), std::max(0.0, t["trimOut"].toDouble()),
+                std::max(0.0, t["fadeIn"].toDouble()), std::max(0.0, t["fadeOut"].toDouble())});
+        }
+        for (auto& s : scene.shapes)
+            if (!s.image.isEmpty()) {
+                s.image = QDir::cleanPath(QFileInfo(path).absoluteDir().absoluteFilePath(s.image));
+                s.pixels = QImage(s.image);
+            }
+        scenes.push_back(std::move(scene));
+    }
+    return Out::ok(std::move(scenes));
+}
+
+Result<bool> save(const Scene& scene, const QString& path) { return saveProject({scene}, path); }
+
+Result<Scene> load(const QString& path) {
+    const auto r = loadProject(path);
+    return r ? Result<Scene>::ok(r.value().front()) : Result<Scene>::fail(r.error());
+}
+
+Result<int> exportPng(const Scene& scene, const QString& directory,
+                      const std::function<bool(int)>& keepGoing) {
+    int f = 0;
+    while (f < scene.frames) {
+        QImage image(scene.width, scene.height, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter p(&image);
+        paint(p, scene, f);
+        p.end();
+        const auto path = QDir(directory).filePath(QString("frame_%1.png").arg(f, 5, 10, QChar('0')));
+        if (!image.save(path)) return Result<int>::fail("Cannot write " + path);
+        ++f;
+        if (keepGoing && !keepGoing(f)) break;
+    }
+    return Result<int>::ok(f);
+}
+}

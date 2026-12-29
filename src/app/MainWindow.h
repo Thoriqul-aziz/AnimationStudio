@@ -1,0 +1,97 @@
+#pragma once
+#include "core/Recovery.h"
+#include "core/Scene.h"
+#include <QElapsedTimer>
+#include <QMainWindow>
+#include <QTimer>
+#include <QUndoStack>
+
+class Canvas;
+class CurveEditor;
+class QMediaPlayer;
+class QNetworkAccessManager;
+class QNetworkReply;
+class QComboBox;
+class QDoubleSpinBox;
+class QLabel;
+class QListWidget;
+class QSlider;
+class TrackView;
+class WaveView;
+
+class MainWindow : public QMainWindow {
+    Q_OBJECT
+public:
+    enum Tool { Select, Rectangle, Ellipse, Pencil, Pen, Bone };
+    MainWindow();
+    // State shared with the canvas.
+    aas::Scene scene;
+    int frame = 0, selected = -1;
+    Tool tool = Select;
+    QUndoStack history;
+    aas::Key key(double value) const;  // new key with the chosen easing
+    void commit(const aas::Scene& before, const QString& what);
+    void refresh();
+    int current = 0;  // index of the scene being edited
+    void switchTo(int index);
+    std::vector<aas::Scene> project() const;  // every scene, including unsynced edits
+    void setProject(std::vector<aas::Scene> next, int index);
+    void changeScenes(std::vector<aas::Scene> next, int index, const QString& what);
+    void duplicate();
+    void copy();
+    void cut();
+    void paste();
+    void stop();
+    bool playing() const { return timer.isActive(); }
+    bool openFile(const QString& path);
+    void autosave();
+    void offerRecovery();  // call once after startup
+protected:
+    void closeEvent(QCloseEvent* event) override;
+private:
+    bool maybeSave();
+    bool saveFile(bool askPath);
+    void reset(std::vector<aas::Scene> next, const QString& path);
+    std::vector<aas::Scene> shots{1};  // shots[current] is stale; use project()
+    QListWidget* sceneList;
+    void exportFrames();
+    void exportVideo();
+    void renderAll();
+    bool addImage(const QImage& image, const QString& name);  // needs a saved project
+    void generateImage();
+    void editCharacter();
+    void generateSpeech();
+    void openStoryboard();
+    void lipSync();
+    QString lastLine;
+    QNetworkReply* await(QNetworkReply* reply);  // modal wait; null if cancelled
+    QString lastPrompt;
+    QStringList lastReferences;  // kept for retry
+    QNetworkAccessManager* network = nullptr;
+    QString findFfmpeg();
+    QString findTool(const QString& name);  // remembered, on PATH, or chosen by the user
+    Canvas* canvas;
+    QListWidget* layers;
+    QSlider* slider;
+    TrackView* trackView;
+    WaveView* waveView;
+    CurveEditor* curve;
+    QLabel* frameLabel;
+    QComboBox* interpBox;
+    std::array<QDoubleSpinBox*, 4> handleBoxes{};
+    void keyColor(const QColor& c);
+    std::array<QDoubleSpinBox*, aas::PropCount> fields{};
+    QTimer timer;
+    QElapsedTimer clock;
+    int startFrame = 0;
+    std::vector<aas::Shape> clipboard;
+    QString filePath;
+    std::unique_ptr<aas::RecoveryStore> recovery;
+    QTimer autosaveTimer;
+    struct Voice { QMediaPlayer* player; bool started = false; };
+    std::vector<Voice> voices;  // one per audio track
+    void startPlayback(int from);
+    void tick();
+    void startSound(qint64 ms);
+    void syncVoices();
+};

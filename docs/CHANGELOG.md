@@ -1,0 +1,68 @@
+# Changelog
+## 0.1.0
+- Project foundation.
+## 0.33.0
+- Installer and portable ZIP packaging; opens a project given on the command line.
+## 0.32.0
+- Autosave every minute, crash recovery, three backups per project.
+## 0.31.0
+- Speech-sound lip-sync with external Rhubarb.
+## 0.30.0
+- Offline loudness-based lip-sync.
+## 0.29.0
+- Storyboard panel illustrations, carried into created scenes.
+## 0.28.0
+- Storyboard assistant with approval and scene creation.
+## 0.27.0
+- Voice generation onto an audio track.
+## 0.26.0
+- Character library stored in the project folder.
+## 0.25.0
+- Reference images and model field for image generation.
+## 0.24.0
+- Image layers, Google image generation; project format version 16.
+## 0.23.0
+- Render all scenes to MP4.
+## 0.22.0
+- Audio trim and fades; project format version 15.
+## 0.21.0
+- Multiple audio tracks (right-click a waveform for options); format version 14.
+## 0.20.0
+- Audio start offset and volume; project format version 13.
+## 0.19.0
+- MP4 export through external FFmpeg.
+## 0.18.0
+- Audio playback (needs Qt Multimedia).
+## 0.17.0
+- One WAV per scene with waveform; project format version 12.
+## 0.16.0
+- Paths bend with bones; project format version 11.
+## 0.15.0
+- Animatable blur and drop shadow; project format version 10.
+## 0.14.0
+- Multiple scenes; project format version 9. Export covers the current scene.
+## 0.13.0
+- Duplicate, cut, copy, paste.
+## 0.12.0
+- Clipping masks; project format version 8.
+## 0.11.0
+- SVG import and frame export.
+## 0.10.0
+- Joint limits; project format version 7.
+## 0.9.0
+- Bones; project format version 6. IK assumes bone scale 1.
+## 0.8.0
+- Curve editor (Phase 2 started).
+## 0.7.0
+- Bezier pen and point editing; project format version 5.
+## 0.6.0
+- Groups (Ctrl+G); project format version 4. Group opacity applies per child.
+## 0.5.0
+- Track timeline with draggable keyframes.
+## 0.4.0
+- Color keys, custom Bezier easing; project format version 3 (older files open).
+## 0.3.0
+- Pencil tool; project format version 2 (version 1 still opens).
+## 0.2.0
+- Phase 1 slice. Project is one .animproj JSON file (folder layout later).
+- Time model: integer frames and integer FPS for now.

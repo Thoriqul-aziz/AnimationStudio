@@ -1,0 +1,116 @@
+#pragma once
+#include "core/Result.h"
+#include <QColor>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPolygonF>
+#include <array>
+#include <algorithm>
+#include <functional>
+#include <map>
+#include <set>
+#include <vector>
+
+namespace aas {
+enum class Interp { Constant, Linear, EaseIn, EaseOut, EaseInOut, Bezier };
+enum Prop { X, Y, Rotation, Scale, Opacity, Blur, Shadow, PropCount };  // Blur: pixels; Shadow: strength
+inline constexpr std::array<double, PropCount> kDefaults{0, 0, 0, 1, 1, 0, 0};
+
+using Handles = std::array<double, 4>;  // x1, y1, x2, y2; x stays in 0..1
+struct Key {
+    double value;
+    Interp interp;
+    Handles handles{0.42, 0, 0.58, 1};
+};  // interp shapes the segment after the key
+using Track = std::map<int, Key>;
+
+struct Node { QPointF p, in, out; };  // handles are offsets from p
+
+struct Shape {
+    std::vector<Node> nodes;  // Bezier path when not empty
+    bool closed = false;
+    QString image;   // absolute path of a bitmap; drawn in the shape rectangle
+    QImage pixels;   // loaded copy, null if the file is missing
+    std::vector<int> skin;  // bone ids that bend this shape
+    bool filled() const { return stroke.isEmpty() && (nodes.empty() || closed); }
+    bool mask = false;  // inside a group: clips the other members, not drawn
+    QPainterPath outline() const;  // any shape kind, local coordinates
+    QPainterPath path() const;
+    QRectF localRect() const;
+    bool insertNode(const QPointF& near, double tolerance);  // keeps the curve
+    QString name;
+    bool ellipse = false;
+    bool group = false;
+    bool bone = false;  // joint at pivot, not rendered
+    QPointF tip;        // bone end, relative to the joint
+    bool limited = false;  // joint limits, degrees from the rest pose
+    double minAngle = -180, maxAngle = 180;
+    double limit(double degrees) const { return limited ? std::clamp(degrees, minAngle, maxAngle) : degrees; }
+    int id = 0, parent = 0;  // 0 = none; a group sits above its children in the list
+    QPointF pivot;           // groups rotate and scale around this; X/Y are offsets
+    QColor color{90, 160, 230};
+    QSizeF size{100, 100};
+    std::array<Track, PropCount> tracks;
+    QPolygonF stroke;  // freehand line around the origin; empty for solid shapes
+    std::array<Track, 3> rgb;  // color keys; empty means the fixed color
+    double at(Prop p, int frame) const;
+    QColor colorAt(int frame) const;
+    std::set<int> keyFrames() const;
+    // Retimes all keys at one frame. Refuses to overwrite keys at the target.
+    bool moveKeys(int from, int to);
+    QTransform transform(int frame) const;
+};
+
+struct AudioTrack {
+    QString path;       // absolute path of a WAV
+    int start = 0;      // frame where the sound begins
+    double volume = 1;  // 0..1
+    double trimIn = 0, trimOut = 0;  // seconds into the file; trimOut 0 = the end
+    double fadeIn = 0, fadeOut = 0;  // seconds
+    double length(double fileSeconds) const {  // audible seconds after trimming
+        return std::max(0.0, (trimOut > 0 ? std::min(trimOut, fileSeconds) : fileSeconds) - trimIn);
+    }
+    double gain(double at, double total) const {  // volume `at` seconds into the clip
+        if (at < 0 || at >= total) return 0;
+        const double in = fadeIn > 0 ? std::min(at / fadeIn, 1.0) : 1;
+        const double out = fadeOut > 0 ? std::min((total - at) / fadeOut, 1.0) : 1;
+        return volume * in * out;
+    }
+};
+
+struct Scene {
+    int width = 1280, height = 720, fps = 24, frames = 48;
+    std::vector<Shape> shapes;  // bottom to top
+    QString name;
+    std::vector<AudioTrack> audio;
+    int parentIndex(int i) const;
+    int depth(int i) const;
+    bool isMask(int i) const;
+    bool skinned(int i) const { return !shapes[i].skin.empty(); }
+    QPainterPath canvasPath(int i, int frame) const;  // posed outline
+    bool bind(int i, const std::vector<int>& bones, int frame);  // bones must be at rest
+    void pruneSkin();  // forget bones that no longer exist
+    std::vector<int> masksOn(int i) const;
+    QTransform world(int i, int frame) const;
+    double opacity(int i, int frame) const;
+    QRectF bounds(int i, int frame) const;  // canvas coordinates
+    int group(const std::set<int>& members, int frame);  // new index, or -1
+    bool ungroup(int i);  // refused while the group has keys
+    bool attach(int i, int boneIndex, int frame);  // bone must be at rest, so nothing jumps
+    // Two-bone IK: rotations for the parent bone and this bone so its tip reaches target.
+    std::pair<double, double> ik(int i, QPointF target, int frame) const;
+    void remove(int i);
+    std::vector<int> subtree(int i) const;  // i and everything under it, in draw order
+    // Adds copies at list position `at` with fresh ids; returns the copied root's index.
+    int insert(std::vector<Shape> parts, int at);   // a group takes its children with it
+};
+
+void paint(QPainter& painter, const Scene& scene, int frame);
+Result<bool> save(const Scene& scene, const QString& path);
+Result<Scene> load(const QString& path);  // first scene only
+Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path);
+Result<std::vector<Scene>> loadProject(const QString& path);
+// Writes frame_00000.png onward. keepGoing gets the count done; false cancels.
+Result<int> exportPng(const Scene& scene, const QString& directory,
+                      const std::function<bool(int)>& keepGoing = {});
+}

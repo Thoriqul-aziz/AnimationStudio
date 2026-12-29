@@ -1,0 +1,6 @@
+{"version":5,
+"configurePresets":[
+{"name":"windows-msvc","generator":"Visual Studio 17 2022","architecture":"x64","binaryDir":"build/windows"},
+{"name":"linux","generator":"Ninja","binaryDir":"build/linux"}],
+"buildPresets":[{"name":"windows","configurePreset":"windows-msvc","configuration":"Release"},{"name":"linux","configurePreset":"linux"}],
+"testPresets":[{"name":"windows","configurePreset":"windows-msvc","configuration":"Release","output":{"outputOnFailure":true}},{"name":"linux","configurePreset":"linux","output":{"outputOnFailure":true}}]}

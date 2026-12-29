@@ -1,0 +1,34 @@
+# Tasks
+- [ ] P0: verify Windows build and launch (CI or local)
+- [x] P1.1: time and keyframe model with constant, linear, Bezier interpolation, plus tests
+- [x] P1.2: document, layer tree, undo commands
+- [x] P1.3: project save/load with round-trip tests
+- [x] P1.4: canvas, zoom/pan, shapes
+- [x] P1.5: test playback, export and properties
+- [x] P2.1: curve editor (value and Bezier handle dragging)
+- [x] P2.2: bones, FK, two-bone IK, rigid attach
+- [x] P2.4: SVG import/export
+- [x] P2.5: clipping masks (hard edges)
+- [x] P2.6: duplicate, cut, copy, paste of shapes
+- [x] P3.1: WAV import and waveform
+- [x] P3.2: audio playback with the animation (listen test pending)
+- [x] P3.4: audio start offset and volume
+- [x] P3.5: up to eight audio tracks
+- [x] P3.6: trim and fades
+- [x] P4.1: Google image generation, key storage, image layers
+- [x] P4.2: reference images
+- [x] P4.3: character library with prompt history
+- [x] P4.4: single-speaker Google voice generation
+- [x] P4.5: storyboard assistant (panel illustrations done; sketches later)
+- [x] P5.1: loudness lip-sync to editable keys
+- [x] P5.2: speech-sound lip-sync through Rhubarb (dialogue text input later)
+- [x] P6.1: autosave, crash recovery, backups
+- [ ] P6.2: installer (scripts written; never built on Windows)
+- [ ] P4.6: Windows check with a real key, AI queue
+- [x] P3.7: batch render of all scenes (pause, history, job selection later)
+- [x] P3.3: MP4 export with audio (current scene; queue later)
+- [x] P2.9: path skinning with automatic weights (weight painting later)
+- [x] P2.8: blur and drop shadow (per shape, not groups)
+- [x] P2.7: multiple scenes (sequences, transitions, notes later)
+- [ ] P2.3 (joint limits done): longer IK chains, mesh deformation
+- [ ] P1.6 (freehand, color and Bezier keys, track timeline, groups, Bezier pen done): Bezier paths, groups, color and Bezier keys, track timeline
