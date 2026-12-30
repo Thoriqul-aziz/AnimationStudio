@@ -10,6 +10,11 @@ jobs:
       - run: cmake --preset windows-msvc
       - run: cmake --build --preset windows
       - run: ctest --preset windows
+      - if: failure()
+        shell: bash
+        run: |
+          QT_QPA_PLATFORM=offscreen ./build/windows/Release/test_scene.exe -v1 -o results.txt,txt || echo "exit code $?"
+          cat results.txt
       - run: cpack --config build/windows/CPackConfig.cmake -C Release -B build/packages
       - uses: actions/upload-artifact@v4
         with:
