@@ -30,3 +30,6 @@ These override the Tested/Implemented column above.
 ## Verified on Windows, 0.48.0 (reported by the project owner)
 Pose copy and insert frames; transparent WebM and GIF export; glow with Full and Half preview; finding a moved picture.
 Still not reported: Google AI and key storage, plugins, ProRes MOV, delete frames, and features outside the checklists.
+
+## Verified on Windows, 0.49.0 (reported by the project owner)
+Build, grid snapping, moving a guide, eraser.
