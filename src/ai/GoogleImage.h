@@ -35,7 +35,7 @@ struct StoryboardRequest {
     bool fromIdea = false;  // invent a storyboard from a short idea
     QString model = "gemini-3.8-flash";
     QUrl base{"https://generativelanguage.googleapis.com/v1beta/"};
-    int timeoutMs = 180000;
+    int timeoutMs = 300000;
 };
 QNetworkReply* requestStoryboard(QNetworkAccessManager& network, const StoryboardRequest& request);
 Result<QJsonArray> readStoryboard(QNetworkReply& reply);  // one object per panel

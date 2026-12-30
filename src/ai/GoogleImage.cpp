@@ -21,12 +21,13 @@ QNetworkReply* post(QNetworkAccessManager& network, const QUrl& base, const QStr
     request.setRawHeader("x-goog-api-key", key.toUtf8());  // never in the URL
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     request.setTransferTimeout(timeoutMs);
+    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     return network.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
 }
 
 Result<QJsonObject> readResponse(QNetworkReply& reply) {
     using Out = Result<QJsonObject>;
-    if (reply.error() == QNetworkReply::OperationCanceledError) return Out::fail("Cancelled or timed out");
+    if (reply.error() == QNetworkReply::OperationCanceledError) return Out::fail("Cancelled, or Google did not answer in time");
     const auto root = QJsonDocument::fromJson(reply.read(64 * 1024 * 1024)).object();
     const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (reply.error() != QNetworkReply::NoError || status != 200) {
@@ -133,7 +134,8 @@ QNetworkReply* requestStoryboard(QNetworkAccessManager& network, const Storyboar
         "Write in the script's language.\n\nSCRIPT:\n");
     const QJsonObject body{
         {"contents", QJsonArray{QJsonObject{{"parts", QJsonArray{QJsonObject{{"text", instructions + r.script}}}}}}},
-        {"generationConfig", QJsonObject{{"responseMimeType", "application/json"}, {"responseSchema", schema}}}};
+        {"generationConfig", QJsonObject{{"responseMimeType", "application/json"}, {"responseSchema", schema},
+            {"thinkingConfig", QJsonObject{{"thinkingLevel", "low"}}}}}};  // answers sooner
     return post(network, r.base, r.model, r.apiKey, r.timeoutMs, body);
 }
 

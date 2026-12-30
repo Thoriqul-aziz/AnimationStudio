@@ -784,6 +784,7 @@ private slots:
         QCOMPARE(panelsFromJson(panels.value())[0].title, QString("Wave"));
         QVERIFY(seen.contains("\"responseMimeType\":\"application/json\""));
         QVERIFY(seen.contains("A fox waves."));
+        QVERIFY(seen.contains("\"thinkingConfig\":{\"thinkingLevel\":\"low\"}"));
         body = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"sorry\"}]}}]}";
         QVERIFY(!analyse());
         const auto ask = [&](QNetworkReply* reply) {

@@ -1374,9 +1374,17 @@ bool MainWindow::addImage(const QImage& image, const QString& name) {
 
 QNetworkReply* MainWindow::await(QNetworkReply* reply) {
     if (!reply) return nullptr;
-    QProgressDialog progress("Waiting for Google…", "Cancel", 0, 0, this);
+    QWidget* above = QApplication::activeModalWidget();
+    QProgressDialog progress("Waiting for Google…", "Cancel", 0, 0, above ? above : this);
     progress.setWindowModality(Qt::WindowModal);
     connect(&progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
+    QElapsedTimer waited;
+    waited.start();
+    QTimer second;
+    connect(&second, &QTimer::timeout, &progress, [&] {
+        progress.setLabelText(QString("Waiting for Google… %1 s").arg(waited.elapsed() / 1000));
+    });
+    second.start(1000);
     QEventLoop loop;
     connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
     progress.show();

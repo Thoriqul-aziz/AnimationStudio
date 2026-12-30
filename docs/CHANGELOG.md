@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.53.1
+- Storyboard requests use low thinking and a longer limit; requests use HTTP/1.1; waiting time is shown.
 ## 0.53.0
 - Google connection test; storyboard from an idea; raw audio accepted; small AI fixes.
 ## 0.52.0
