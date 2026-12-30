@@ -26,3 +26,7 @@ Installer and icon; bones with rigid attach; dragging a forearm tip (IK); groupi
 gradient; onion skin; save and double-click reopen; MP4 export with sound.
 Not reported: Google AI and key storage (step 9), plugins (step 10), and features outside the checklist.
 These override the Tested/Implemented column above.
+
+## Verified on Windows, 0.48.0 (reported by the project owner)
+Pose copy and insert frames; transparent WebM and GIF export; glow with Full and Half preview; finding a moved picture.
+Still not reported: Google AI and key storage, plugins, ProRes MOV, delete frames, and features outside the checklists.

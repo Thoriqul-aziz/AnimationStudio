@@ -64,3 +64,5 @@ Verified: build, installer, launch, animate, save/reopen, audio playback, MP4 ex
 Not yet reported: AI features and key storage, and everything not listed here.
 
 0.41.0 Windows checklist steps 1-8 reported OK; 9-10 not reported.
+
+0.48.0 Windows checklist (pose/frames, WebM/GIF, glow preview, relink) reported all OK.
