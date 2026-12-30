@@ -553,7 +553,7 @@ private slots:
         sc.height = 48;
         sc.frames = 24;
         sc.audio = {{wav}};
-        const auto r = exportMp4(sc, ffmpeg, out);
+        const auto r = encodeVideo(sc, ffmpeg, out);
         QVERIFY2(r, qPrintable(r ? QString() : r.error()));
         QProcess probe;
         probe.start(ffprobe, {"-v", "error", "-show_entries", "stream=codec_name:format=duration", "-of", "csv=p=0", out});
@@ -564,10 +564,10 @@ private slots:
         QCOMPARE(info[1].trimmed(), QString("aac"));
         QVERIFY(std::abs(info[2].toDouble() - 1.0) < 0.1);  // long audio is cut
         const qint64 size = QFileInfo(out).size();
-        QVERIFY(!exportMp4(sc, ffmpeg, out, [](int) { return false; }));
+        QVERIFY(!encodeVideo(sc, ffmpeg, out, [](int) { return false; }));
         QCOMPARE(QFileInfo(out).size(), size);  // cancel keeps the old video
         sc.audio = {{dir.filePath("gone.wav")}};
-        QVERIFY(!exportMp4(sc, ffmpeg, out));
+        QVERIFY(!encodeVideo(sc, ffmpeg, out));
     }
     void audioStartAndVolume() {
         MainWindow window;
@@ -597,7 +597,7 @@ private slots:
         sc.audio = {{wav}};
         sc.audio[0].start = 12;
         sc.audio[0].volume = 0.5;
-        QVERIFY(exportMp4(sc, ffmpeg, mp4));
+        QVERIFY(encodeVideo(sc, ffmpeg, mp4));
         QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-i", mp4, back}), 0);
         const auto r = readWav(back);
         QVERIFY(r);
@@ -627,7 +627,7 @@ private slots:
         sc.width = sc.height = 32;
         sc.frames = 24;
         sc.audio = {{wav, 0, 1.0}, {wav, 12, 0.5}};
-        QVERIFY(exportMp4(sc, ffmpeg, mp4));
+        QVERIFY(encodeVideo(sc, ffmpeg, mp4));
         QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-i", mp4, back}), 0);
         const auto peaks = readWav(back).value().peaks;
         QVERIFY(peaks[40] > 0.09f);                        // first track, full volume
@@ -653,7 +653,7 @@ private slots:
         sc.frames = 24;
         a.path = wav;
         sc.audio = {a};
-        QVERIFY(exportMp4(sc, ffmpeg, mp4));
+        QVERIFY(encodeVideo(sc, ffmpeg, mp4));
         QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-i", mp4, back}), 0);
         const auto peaks = readWav(back).value().peaks;
         QVERIFY(peaks[4] < 0.04f);    // fading in
@@ -1212,6 +1212,27 @@ private slots:
         QCOMPARE(sc.audio[0].start, 12);
         sc.removeFrames(0, 11);  // every key deleted: the shape must not jump
         QCOMPARE(sc.shapes[0].at(X, 0), 10.0);
+    }
+    void otherVideoFormats() {
+        const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+        if (ffmpeg.isEmpty()) QSKIP("FFmpeg not installed");
+        QTemporaryDir dir;
+        const auto wav = dir.filePath("t.wav");
+        QCOMPARE(QProcess::execute(ffmpeg, {"-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=1", wav}), 0);
+        Scene sc;
+        sc.width = sc.height = 32;
+        sc.frames = 4;
+        sc.audio = {{wav}};
+        for (const QString kind : {"webm", "mov", "gif"}) {
+            const auto out = dir.filePath("v." + kind), first = dir.filePath(kind + ".png");
+            const auto r = encodeVideo(sc, ffmpeg, out, {}, true);
+            QVERIFY2(r, qPrintable(r ? QString() : r.error()));
+            QStringList args{"-loglevel", "error"};
+            if (kind == "webm") args << "-c:v" << "libvpx-vp9";  // this decoder reads the alpha
+            QCOMPARE(QProcess::execute(ffmpeg, args << "-i" << out << "-frames:v" << "1" << first), 0);
+            QCOMPARE(QImage(first).pixelColor(1, 1).alpha(), 0);
+        }
+        QVERIFY(!encodeVideo(sc, ffmpeg, dir.filePath("v.avi")));
     }
     void rejectsBadFile() {
         QTemporaryFile f;

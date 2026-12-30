@@ -32,7 +32,7 @@ Ctrl+B attaches rigidly, Ctrl+Shift+B bends paths. Drag a bone to rotate it, or 
 
 ## Audio and export
 File > Import audio (WAV). Drag a waveform to move it; right-click for volume, trim and fades.
-MP4 export needs FFmpeg installed separately. PNG sequence and SVG frame export need nothing extra.
+Video export (MP4, WebM, ProRes MOV, GIF) needs FFmpeg installed separately. WebM, MOV, GIF and PNG can be transparent. PNG sequence and SVG frame export need nothing extra.
 
 ## AI Studio
 Enter your Google API key first; requests may be charged. Images, voice and storyboard are under AI Studio.

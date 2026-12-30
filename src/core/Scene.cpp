@@ -764,11 +764,11 @@ Result<Scene> load(const QString& path) {
 }
 
 Result<int> exportPng(const Scene& scene, const QString& directory,
-                      const std::function<bool(int)>& keepGoing) {
+                      const std::function<bool(int)>& keepGoing, bool transparent) {
     int f = 0;
     while (f < scene.frames) {
         QImage image(scene.width, scene.height, QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::white);
+        image.fill(transparent ? Qt::transparent : Qt::white);
         QPainter p(&image);
         p.setTransform(scene.camera(f));
         paint(p, scene, f);

@@ -8,9 +8,13 @@
 #include <QTemporaryDir>
 
 namespace aas {
-Result<bool> exportMp4(const Scene& scene, const QString& ffmpeg, const QString& output,
-                       const std::function<bool(int)>& keepGoing) {
+Result<bool> encodeVideo(const Scene& scene, const QString& ffmpeg, const QString& output,
+                       const std::function<bool(int)>& keepGoing, bool transparent) {
     using Out = Result<bool>;
+    const QString kind = QFileInfo(output).suffix().toLower();
+    if (kind != "mp4" && kind != "webm" && kind != "mov" && kind != "gif")
+        return Out::fail("Use .mp4, .webm, .mov or .gif");
+    transparent = transparent && kind != "mp4";
     for (const auto& t : scene.audio)
         if (!QFile::exists(t.path)) return Out::fail("Audio file is missing: " + t.path);
     QTemporaryDir frames;
@@ -20,16 +24,16 @@ Result<bool> exportMp4(const Scene& scene, const QString& ffmpeg, const QString&
         cancelled = keepGoing && !keepGoing(done);
         return !cancelled;
     };
-    const auto rendered = exportPng(scene, frames.path(), report);
+    const auto rendered = exportPng(scene, frames.path(), report, transparent);
     if (!rendered) return Out::fail(rendered.error());
     if (cancelled) return Out::fail("Cancelled");
 
-    const QString part = QFileInfo(output).absoluteFilePath() + ".part.mp4";
+    const QString part = QFileInfo(output).absoluteFilePath() + ".part." + kind;
     QStringList args{"-y", "-nostdin", "-loglevel", "error",
                      "-framerate", QString::number(scene.fps), "-i", "frame_%05d.png"};
     QString graph, labels;
     int used = 0;
-    for (const auto& t : scene.audio) {
+    for (const auto& t : kind == "gif" ? std::vector<AudioTrack>{} : scene.audio) {
         const auto wave = readWav(t.path);
         if (!wave) return Out::fail(t.path + ": " + wave.error());
         const double length = t.length(wave.value().seconds);
@@ -48,16 +52,29 @@ Result<bool> exportMp4(const Scene& scene, const QString& ffmpeg, const QString&
     }
     if (used) {
         graph += labels + QString("amix=inputs=%1:duration=longest:normalize=0[mix]").arg(used);
-        args << "-filter_complex" << graph << "-map" << "0:v" << "-map" << "[mix]" << "-c:a" << "aac";
+        args << "-filter_complex" << graph << "-map" << "0:v" << "-map" << "[mix]" << "-c:a" << (kind == "webm" ? "libopus" : kind == "mov" ? "pcm_s16le" : "aac");
     }
+    if (kind == "gif") {  // one palette for the whole clip
+        args << "-vf" << "split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse=alpha_threshold=128"
+             << "-loop" << "0";
+    } else {
+        args << "-vf" << "pad=ceil(iw/2)*2:ceil(ih/2)*2:color=black@0";  // 4:2:0 needs even sizes
+        if (kind == "webm")
+            args << "-c:v" << "libvpx-vp9" << "-b:v" << "6M" << "-pix_fmt" << (transparent ? "yuva420p" : "yuv420p");
+        else if (kind == "mov")
+            args << "-c:v" << "prores_ks" << "-profile:v" << (transparent ? "4" : "3")
+                 << "-pix_fmt" << (transparent ? "yuva444p10le" : "yuv422p10le");
+        else {
 #ifdef Q_OS_WIN
-    const QString encoder = "h264_mf";  // Windows encoder, present in LGPL builds
+            const QString encoder = "h264_mf";  // Windows encoder, present in LGPL builds
 #else
-    const QString encoder = "libx264";
+            const QString encoder = "libx264";
 #endif
-    // H.264 4:2:0 needs even sizes; -t keeps long audio from extending the video.
-    args << "-vf" << "pad=ceil(iw/2)*2:ceil(ih/2)*2" << "-c:v" << encoder << "-b:v" << "8M"
-         << "-pix_fmt" << "yuv420p" << "-t" << QString::number(double(scene.frames) / scene.fps, 'f', 6)
+            args << "-c:v" << encoder << "-b:v" << "8M" << "-pix_fmt" << "yuv420p";
+        }
+    }
+    // -t keeps long audio from extending the video.
+    args << "-t" << QString::number(double(scene.frames) / scene.fps, 'f', 6)
          << part;
     QProcess process;
     process.setWorkingDirectory(frames.path());
@@ -100,7 +117,7 @@ int renderQueue(std::vector<RenderJob>& jobs, const QString& ffmpeg,
     bool cancelled = false;
     for (int i = 0; i < int(jobs.size()) && !cancelled; ++i) {
         auto& job = jobs[i];
-        const auto r = exportMp4(job.scene, ffmpeg, job.output, [&](int done) {
+        const auto r = encodeVideo(job.scene, ffmpeg, job.output, [&](int done) {
             cancelled = keepGoing && !keepGoing(i, done);
             return !cancelled;
         });

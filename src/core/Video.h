@@ -2,11 +2,12 @@
 #include "core/Scene.h"
 
 namespace aas {
-// Renders the scene and encodes H.264/AAC with an external FFmpeg.
+// Renders the scene and encodes it with an external FFmpeg. The output suffix picks the format:
+// mp4 (H.264), webm (VP9), mov (ProRes) or gif (no sound). All but mp4 can be transparent.
 // keepGoing gets the frames rendered (scene.frames while encoding); false cancels.
 // An existing output file is replaced only after a successful encode.
-Result<bool> exportMp4(const Scene& scene, const QString& ffmpeg, const QString& output,
-                       const std::function<bool(int)>& keepGoing = {});
+Result<bool> encodeVideo(const Scene& scene, const QString& ffmpeg, const QString& output,
+                       const std::function<bool(int)>& keepGoing = {}, bool transparent = false);
 
 struct RenderJob {
     Scene scene;     // snapshot taken when queued

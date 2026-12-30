@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.44.0
+- WebM, ProRes MOV and GIF export; transparent backgrounds.
 ## 0.43.0
 - Copy and paste poses; insert and delete frames.
 ## 0.42.1

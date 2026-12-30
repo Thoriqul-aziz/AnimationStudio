@@ -349,7 +349,7 @@ MainWindow::MainWindow() {
         statusBar()->showMessage(QString("Audio lasts %1 frames.")
             .arg(qCeil(r.value().seconds * scene.fps)), 8000);
     });
-    file->addAction("Export MP4…", this, [this] { exportVideo(); });
+    file->addAction("Export video…", this, [this] { exportVideo(); });
     file->addAction("Render all scenes to MP4…", this, [this] { renderAll(); });
     file->addAction("Export PNG sequence…", this, [this] { exportFrames(); });
     file->addAction("Exit", QKeySequence::Quit, this, &QWidget::close);
@@ -999,12 +999,14 @@ void MainWindow::exportFrames() {
     if (dir.path() == ".") return;
     if (!dir.entryList({"frame_*.png"}).isEmpty()
         && QMessageBox::question(this, "Export", "Overwrite existing frames?") != QMessageBox::Yes) return;
+    const bool transparent = QMessageBox::question(this, "Export", "Transparent background?",
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
     QProgressDialog progress("Rendering…", "Cancel", 0, scene.frames, this);
     progress.setWindowModality(Qt::WindowModal);
     const auto r = aas::exportPng(scene, dir.path(), [&](int done) {
         progress.setValue(done);
         return !progress.wasCanceled();
-    });
+    }, transparent);
     if (!r) QMessageBox::warning(this, "Export failed", r.error());
 }
 
@@ -1433,18 +1435,25 @@ void MainWindow::exportVideo() {
     stop();
     const QString ffmpeg = findFfmpeg();
     if (ffmpeg.isEmpty()) return;
-    QFileDialog d(this, "Export MP4", {}, "MP4 video (*.mp4)");
+    QFileDialog d(this, "Export video", {},
+                  "MP4 (*.mp4);;WebM (*.webm);;QuickTime ProRes (*.mov);;Animated GIF, no sound (*.gif)");
     d.setAcceptMode(QFileDialog::AcceptSave);
     d.setDefaultSuffix("mp4");
+    connect(&d, &QFileDialog::filterSelected, &d, [&d](const QString& filter) {
+        d.setDefaultSuffix(filter.section("*.", 1).chopped(1));
+    });
     if (!d.exec()) return;
+    const QString target = d.selectedFiles().value(0);
+    const bool transparent = !target.endsWith(".mp4", Qt::CaseInsensitive) && QMessageBox::question(this,
+        "Export", "Transparent background?", QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
     QProgressDialog progress("Rendering and encoding…", "Cancel", 0, scene.frames + 1, this);
     progress.setWindowModality(Qt::WindowModal);
     progress.setMinimumDuration(0);
-    const auto r = aas::exportMp4(scene, ffmpeg, d.selectedFiles().value(0), [&](int done) {
+    const auto r = aas::encodeVideo(scene, ffmpeg, target, [&](int done) {
         progress.setValue(done);
         QApplication::processEvents();
         return !progress.wasCanceled();
-    });
+    }, transparent);
     if (r) {
         statusBar()->showMessage("Video exported", 8000);
     } else if (!progress.wasCanceled())

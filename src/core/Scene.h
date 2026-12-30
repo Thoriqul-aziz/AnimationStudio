@@ -147,5 +147,5 @@ Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path);
 Result<std::vector<Scene>> loadProject(const QString& path);
 // Writes frame_00000.png onward. keepGoing gets the count done; false cancels.
 Result<int> exportPng(const Scene& scene, const QString& directory,
-                      const std::function<bool(int)>& keepGoing = {});
+                      const std::function<bool(int)>& keepGoing = {}, bool transparent = false);
 }
