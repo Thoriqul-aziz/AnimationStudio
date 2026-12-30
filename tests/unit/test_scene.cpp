@@ -10,6 +10,7 @@
 #include <QTcpSocket>
 #include "core/Wav.h"
 #include "core/Video.h"
+#include "core/Movie.h"
 #include "app/CurveEditor.h"
 #include "app/WaveView.h"
 #include "app/TrackView.h"
@@ -1498,6 +1499,47 @@ private slots:
         QVERIFY(back.converters.empty());
         QCOMPARE(back.at(Y, 18), y);
         QCOMPARE(back.at(X, 10), x);
+    }
+    void movieTransitions() {
+        Scene a;
+        a.width = a.height = 32;
+        a.frames = 20;
+        Scene b = a;
+        Shape black;
+        black.color = Qt::black;
+        black.tracks[X] = black.tracks[Y] = {{0, {16, Interp::Linear}}};
+        b.shapes = {black};
+        b.transition = Transition::Dissolve;
+        b.transitionFrames = 4;
+        b.notes = "night";
+        b.audio = {{"v.wav", 2}};
+        auto plan = planMovie({a, b}).value();
+        QCOMPARE(plan.frames, 36);
+        QCOMPARE(plan.audio[0].start, 18);
+        QCOMPARE(plan.audio[0].trimOut, 18.0 / 24);  // ends with its scene
+        QCOMPARE(movieFrame({a, b}, plan, 15).pixelColor(16, 16), QColor(Qt::white));
+        const int mixed = movieFrame({a, b}, plan, 17).pixelColor(16, 16).red();
+        QVERIFY(mixed > 40 && mixed < 220);
+        b.transition = Transition::Fade;
+        plan = planMovie({a, b}).value();
+        QCOMPARE(plan.frames, 40);
+        QCOMPARE(movieFrame({a, b}, plan, 19).pixelColor(2, 2), QColor(Qt::black));
+        QCOMPARE(movieFrame({a, b}, plan, 20).pixelColor(2, 2), QColor(Qt::black));
+        QCOMPARE(movieFrame({a, b}, plan, 10).pixelColor(2, 2), QColor(Qt::white));
+        Scene fast = a;
+        fast.fps = 30;
+        QVERIFY(!planMovie({a, fast}));
+        QTemporaryDir dir;
+        QVERIFY(saveProject({a, b}, dir.filePath("m.animproj")));
+        const auto back = loadProject(dir.filePath("m.animproj")).value();
+        QCOMPARE(back[1].notes, QString("night"));
+        QCOMPARE(back[1].transition, Transition::Fade);
+        const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+        if (ffmpeg.isEmpty()) QSKIP("FFmpeg not installed");
+        b.audio.clear();
+        const auto r = encodeMovie({a, b}, ffmpeg, dir.filePath("m.mp4"));
+        QVERIFY2(r, qPrintable(r ? QString() : r.error()));
+        QVERIFY(QFileInfo(dir.filePath("m.mp4")).size() > 0);
     }
     void rejectsBadFile() {
         QTemporaryFile f;

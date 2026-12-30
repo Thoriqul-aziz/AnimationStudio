@@ -85,7 +85,8 @@ private:
     std::vector<aas::Scene> shots{1};  // shots[current] is stale; use project()
     QListWidget* sceneList;
     void exportFrames();
-    void exportVideo();
+    void exportVideo(bool wholeMovie = false);
+    void editTransition();
     void renderAll();
     bool addImage(const QImage& image, const QString& name);  // needs a saved project
     void generateImage();

@@ -1,6 +1,7 @@
 #pragma once
 #include "core/Result.h"
 #include <QColor>
+#include <QSize>
 #include <QStringList>
 #include <QPainter>
 #include <QPainterPath>
@@ -120,11 +121,18 @@ struct AudioTrack {
     }
 };
 
+// How a scene follows the one before it in the whole movie.
+enum class Transition { Cut, Fade, Dissolve };
+
 struct Scene {
     int width = 1280, height = 720, fps = 24, frames = 48;
     std::vector<Shape> shapes;  // bottom to top
     QString name;
     std::vector<AudioTrack> audio;
+    QString notes;
+    Transition transition = Transition::Cut;
+    int transitionFrames = 12;
+    QSize size() const { return {width, height}; }
     std::vector<double> verticalGuides, horizontalGuides;  // editing aids, never rendered
     std::array<Track, 3> cameraTracks;  // pan x, pan y (from the page centre), zoom
     QPointF cameraPan(int frame) const;

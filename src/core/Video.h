@@ -9,6 +9,10 @@ namespace aas {
 Result<bool> encodeVideo(const Scene& scene, const QString& ffmpeg, const QString& output,
                        const std::function<bool(int)>& keepGoing = {}, bool transparent = false);
 
+// All scenes joined, with their transitions. Same formats, never transparent.
+Result<bool> encodeMovie(const std::vector<Scene>& scenes, const QString& ffmpeg, const QString& output,
+                         const std::function<bool(int)>& keepGoing = {});
+
 struct RenderJob {
     Scene scene;     // snapshot taken when queued
     QString output;

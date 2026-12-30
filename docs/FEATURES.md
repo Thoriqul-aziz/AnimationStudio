@@ -12,7 +12,7 @@ Status: **Verified** = you reported it working on Windows (0.33.0, or checklist 
 | Effects | | blur, shadow, glow, colour correction | motion blur, levels, curves, distortion, noise |
 | Rigging | | bones, FK, two-bone IK, limits, path skinning, saved expressions, rig files (tested on Linux) | longer IK chains, weight/mesh editing, facial control sliders |
 | Camera | | pan and zoom keys, preview, export (tested) | camera rotation, camera curves |
-| Scenes, storyboard | | multiple scenes, script panels, illustrations | sketches, transitions, notes, episodes |
+| Scenes, storyboard | | multiple scenes, script panels, illustrations, transitions, notes, whole-movie export (tested) | sketches, episodes |
 | Audio | playback | tracks, trim, fades, waveform | splitting, looping, audio-only export |
 | Export | MP4 | batch MP4, PNG sequence, SVG frame, WebM, MOV, GIF, transparency (tested on Linux) | AVI, JPEG, codec options, render pause |
 | AI (Google only) | | image, references, characters, voice, storyboard (fake server; never called Google) | provider manager, inpaint/outpaint, music, effects, queue |

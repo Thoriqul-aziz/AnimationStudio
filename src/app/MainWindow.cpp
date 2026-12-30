@@ -10,6 +10,7 @@
 #include "app/StoryboardDialog.h"
 #include "core/Svg.h"
 #include "core/Video.h"
+#include "core/Movie.h"
 #include <QtWidgets>
 #include <QAudioOutput>
 #include <QMediaPlayer>
@@ -188,6 +189,7 @@ MainWindow::MainWindow() {
         all.erase(all.begin() + current);
         changeScenes(all, std::min(current, int(all.size()) - 1), "Delete scene");
     });
+    sceneButton("Transition and notes…", [this] { editTransition(); });
     dock("Scenes", Qt::LeftDockWidgetArea, scenesPanel);
     connect(sceneList, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row >= 0) switchTo(row);
@@ -372,6 +374,7 @@ MainWindow::MainWindow() {
             .arg(qCeil(r.value().seconds * scene.fps)), 8000);
     });
     file->addAction("Export video…", this, [this] { exportVideo(); });
+    file->addAction("Export whole movie…", this, [this] { exportVideo(true); });
     file->addAction("Render all scenes to MP4…", this, [this] { renderAll(); });
     file->addAction("Export PNG sequence…", this, [this] { exportFrames(); });
     file->addAction("Exit", QKeySequence::Quit, this, &QWidget::close);
@@ -1142,6 +1145,33 @@ void MainWindow::addGuide(bool vertical, double position) {
     commit(before, "Add guide");
 }
 
+void MainWindow::editTransition() {
+    QDialog dialog(this);
+    dialog.setWindowTitle("Transition and notes");
+    auto* form = new QFormLayout(&dialog);
+    auto* type = new QComboBox;
+    type->addItems({"Cut", "Fade through black", "Cross dissolve"});
+    type->setCurrentIndex(int(scene.transition));
+    auto* length = new QSpinBox;
+    length->setRange(0, 2000);
+    length->setValue(scene.transitionFrames);
+    auto* notes = new QPlainTextEdit(scene.notes);
+    form->addRow("Comes in with", type);
+    form->addRow("Transition length (frames)", length);
+    form->addRow("Notes", notes);
+    form->addRow(new QLabel("Transitions appear in File > Export whole movie."));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (!dialog.exec()) return;
+    const auto before = scene;
+    scene.transition = aas::Transition(type->currentIndex());
+    scene.transitionFrames = length->value();
+    scene.notes = notes->toPlainText().left(20000);
+    commit(before, "Transition and notes");
+}
+
 void MainWindow::refresh() {
     syncVoices();
     {
@@ -1150,6 +1180,7 @@ void MainWindow::refresh() {
         for (int i = 0; i < int(shots.size()); ++i) {
             const auto& name = i == current ? scene.name : shots[i].name;
             sceneList->addItem(name.isEmpty() ? QString("Scene %1").arg(i + 1) : name);
+            sceneList->item(i)->setToolTip(i == current ? scene.notes : shots[i].notes);
         }
         sceneList->setCurrentRow(current);
     }
@@ -1696,8 +1727,15 @@ void MainWindow::generateImage() {
     }
 }
 
-void MainWindow::exportVideo() {
+void MainWindow::exportVideo(bool wholeMovie) {
     stop();
+    const auto all = project();
+    int total = scene.frames;
+    if (wholeMovie) {
+        const auto plan = aas::planMovie(all);
+        if (!plan) { QMessageBox::warning(this, "Export movie", plan.error()); return; }
+        total = plan.value().frames;
+    }
     const QString ffmpeg = findFfmpeg();
     if (ffmpeg.isEmpty()) return;
     QFileDialog d(this, "Export video", {},
@@ -1709,16 +1747,18 @@ void MainWindow::exportVideo() {
     });
     if (!d.exec()) return;
     const QString target = d.selectedFiles().value(0);
-    const bool transparent = !target.endsWith(".mp4", Qt::CaseInsensitive) && QMessageBox::question(this,
+    const bool transparent = !wholeMovie && !target.endsWith(".mp4", Qt::CaseInsensitive) && QMessageBox::question(this,
         "Export", "Transparent background?", QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
-    QProgressDialog progress("Rendering and encoding…", "Cancel", 0, scene.frames + 1, this);
+    QProgressDialog progress("Rendering and encoding…", "Cancel", 0, total + 1, this);
     progress.setWindowModality(Qt::WindowModal);
     progress.setMinimumDuration(0);
-    const auto r = aas::encodeVideo(scene, ffmpeg, target, [&](int done) {
+    const auto report = [&](int done) {
         progress.setValue(done);
         QApplication::processEvents();
         return !progress.wasCanceled();
-    }, transparent);
+    };
+    const auto r = wholeMovie ? aas::encodeMovie(all, ffmpeg, target, report)
+                              : aas::encodeVideo(scene, ffmpeg, target, report, transparent);
     if (r) {
         statusBar()->showMessage("Video exported", 8000);
     } else if (!progress.wasCanceled())

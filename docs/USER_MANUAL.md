@@ -39,6 +39,10 @@ Select a layer and choose Convert property (Edit menu or Properties). Sine wave 
 keyframes; Time loop repeats a range; Linear adds a steady change; Stepped holds values. A field marked ~ edits the
 keyframed base value. Edit > Bake converters to keys turns the result into ordinary keyframes.
 
+## Movie
+In the Scenes panel, Transition and notes sets how a scene comes in (cut, fade, dissolve) and holds notes.
+File > Export whole movie joins all scenes. They need the same frame rate; size follows the first scene.
+
 ## Organise
 Ctrl+] and Ctrl+[ move a layer forward or back. Edit > Blend mode changes how a shape mixes with what is below.
 Ctrl+H hides a layer, Ctrl+L locks it, F2 renames it. Ctrl+Shift+O shows onion skin (red before, green after).

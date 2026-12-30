@@ -810,7 +810,8 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
     QJsonArray vertical, horizontal;
     for (double g : scene.verticalGuides) vertical.append(g);
     for (double g : scene.horizontalGuides) horizontal.append(g);
-    return {{"vguides", vertical}, {"hguides", horizontal}, {"camera", QJsonArray{toJson(scene.cameraTracks[0]), toJson(scene.cameraTracks[1]),
+    return {{"notes", scene.notes}, {"transition", int(scene.transition)},
+        {"transitionFrames", scene.transitionFrames}, {"vguides", vertical}, {"hguides", horizontal}, {"camera", QJsonArray{toJson(scene.cameraTracks[0]), toJson(scene.cameraTracks[1]),
                                   toJson(scene.cameraTracks[2])}},
         {"audioTracks", audio},
         {"name", scene.name}, {"width", scene.width}, {"height", scene.height},
@@ -820,6 +821,9 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
 Result<Scene> sceneFromJson(const QJsonObject& root) {
     Scene sc;
     sc.name = root["name"].toString();
+    sc.notes = root["notes"].toString().left(20000);
+    sc.transition = Transition(std::clamp(root["transition"].toInt(), 0, int(Transition::Dissolve)));
+    sc.transitionFrames = std::clamp(root["transitionFrames"].toInt(12), 0, 2000);
     for (const auto& g : root["vguides"].toArray()) sc.verticalGuides.push_back(g.toDouble());
     for (const auto& g : root["hguides"].toArray()) sc.horizontalGuides.push_back(g.toDouble());
     for (int i = 0; i < 3; ++i)
@@ -970,7 +974,7 @@ Result<bool> saveRig(std::vector<Shape> parts, const QString& path) {
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
-    const auto data = QJsonDocument(QJsonObject{{"version", 25}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 26}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -983,7 +987,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 25) return Out::fail("Not a supported project");
+    if (version < 1 || version > 26) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");

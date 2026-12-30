@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.52.0
+- Scene transitions, notes, whole-movie export; project format version 26.
 ## 0.51.0
 - Property converters (sine, random, loop, linear, stepped) and baking; project format version 25.
 ## 0.50.0

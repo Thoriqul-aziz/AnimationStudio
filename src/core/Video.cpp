@@ -1,4 +1,5 @@
 #include "core/Video.h"
+#include "core/Movie.h"
 #include "core/Wav.h"
 #include <QDir>
 #include <QFile>
@@ -8,8 +9,15 @@
 #include <QTemporaryDir>
 
 namespace aas {
-Result<bool> encodeVideo(const Scene& scene, const QString& ffmpeg, const QString& output,
-                       const std::function<bool(int)>& keepGoing, bool transparent) {
+namespace {
+struct Source {
+    int fps, frames;
+    std::vector<AudioTrack> audio;
+    std::function<Result<int>(const QString&, const std::function<bool(int)>&, bool)> write;  // frame_%05d.png
+};
+
+Result<bool> encode(const Source& scene, const QString& ffmpeg, const QString& output,
+                    const std::function<bool(int)>& keepGoing, bool transparent) {
     using Out = Result<bool>;
     const QString kind = QFileInfo(output).suffix().toLower();
     if (kind != "mp4" && kind != "webm" && kind != "mov" && kind != "gif")
@@ -24,7 +32,7 @@ Result<bool> encodeVideo(const Scene& scene, const QString& ffmpeg, const QStrin
         cancelled = keepGoing && !keepGoing(done);
         return !cancelled;
     };
-    const auto rendered = exportPng(scene, frames.path(), report, transparent);
+    const auto rendered = scene.write(frames.path(), report, transparent);
     if (!rendered) return Out::fail(rendered.error());
     if (cancelled) return Out::fail("Cancelled");
 
@@ -97,6 +105,34 @@ Result<bool> encodeVideo(const Scene& scene, const QString& ffmpeg, const QStrin
         return Out::fail("Cannot replace " + output + ". The video is at " + part);
     if (!QFile::rename(part, output)) return Out::fail("The video is at " + part);
     return Out::ok(true);
+}
+
+}  // namespace
+
+Result<bool> encodeVideo(const Scene& scene, const QString& ffmpeg, const QString& output,
+                         const std::function<bool(int)>& keepGoing, bool transparent) {
+    const Source source{scene.fps, scene.frames, scene.audio,
+        [&](const QString& folder, const std::function<bool(int)>& go, bool clear) {
+            return exportPng(scene, folder, go, clear);
+        }};
+    return encode(source, ffmpeg, output, keepGoing, transparent);
+}
+
+Result<bool> encodeMovie(const std::vector<Scene>& scenes, const QString& ffmpeg, const QString& output,
+                         const std::function<bool(int)>& keepGoing) {
+    const auto plan = planMovie(scenes);
+    if (!plan) return Result<bool>::fail(plan.error());
+    const MoviePlan& movie = plan.value();
+    const Source source{scenes.front().fps, movie.frames, movie.audio,
+        [&](const QString& folder, const std::function<bool(int)>& go, bool) {
+            for (int f = 0; f < movie.frames; ++f) {
+                const auto path = folder + QString("/frame_%1.png").arg(f, 5, 10, QChar('0'));
+                if (!movieFrame(scenes, movie, f).save(path)) return Result<int>::fail("Cannot write " + path);
+                if (go && !go(f + 1)) break;
+            }
+            return Result<int>::ok(movie.frames);
+        }};
+    return encode(source, ffmpeg, output, keepGoing, false);
 }
 
 std::vector<RenderJob> queueScenes(const std::vector<Scene>& scenes, const QString& folder) {

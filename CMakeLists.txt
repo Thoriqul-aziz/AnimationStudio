@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(AIAnimationStudio VERSION 0.51.0 LANGUAGES CXX)
+project(AIAnimationStudio VERSION 0.52.0 LANGUAGES CXX)
 if(WIN32)
   enable_language(RC)
 endif()
@@ -13,7 +13,7 @@ else()
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-add_library(aas_core STATIC src/core/Log.cpp src/core/Scene.cpp src/core/Svg.cpp src/core/Wav.cpp src/core/Video.cpp src/core/Characters.cpp src/core/Storyboard.cpp src/core/LipSync.cpp src/core/Recovery.cpp)
+add_library(aas_core STATIC src/core/Log.cpp src/core/Scene.cpp src/core/Svg.cpp src/core/Wav.cpp src/core/Video.cpp src/core/Movie.cpp src/core/Characters.cpp src/core/Storyboard.cpp src/core/LipSync.cpp src/core/Recovery.cpp)
 target_include_directories(aas_core PUBLIC src)
 target_link_libraries(aas_core PUBLIC Qt6::Gui)
 
