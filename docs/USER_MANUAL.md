@@ -29,6 +29,11 @@ View menu: Grid, Snap to grid and guides, Grid spacing, and guides. Drag a guide
 Fill: choose the tool, pick a color, click shapes. Eraser: erases the selected (or clicked) shape without destroying it;
 Edit > Restore erased parts brings it back. Erasing is not included in SVG export and does not work on bent shapes.
 
+## Expressions and rigs
+Group the parts of a face (eyes, mouths, brows). Pose it, then Character > Save expression. Character > Apply expression
+keys that pose at the current frame. Show or hide parts with Opacity, not Ctrl+H.
+Character > Save character rig stores the selected group or bone, posed as now and without animation, for other projects.
+
 ## Organise
 Ctrl+] and Ctrl+[ move a layer forward or back. Edit > Blend mode changes how a shape mixes with what is below.
 Ctrl+H hides a layer, Ctrl+L locks it, F2 renames it. Ctrl+Shift+O shows onion skin (red before, green after).

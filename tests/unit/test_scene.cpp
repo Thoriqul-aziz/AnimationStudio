@@ -1421,6 +1421,52 @@ private slots:
         QVERIFY(w.scene.verticalGuides.empty());
         w.history.setClean();
     }
+    void expressionsAndRigs() {
+        Scene sc;
+        Shape closed, open;
+        open.tracks[Opacity] = {{0, {0, Interp::Linear}}};
+        sc.shapes = {closed, open};
+        const int face = sc.group({0, 1}, 0);
+        sc.saveExpression(face, "Neutral", 0);
+        sc.shapes[0].tracks[Opacity] = {{0, {0, Interp::Linear}}};
+        sc.shapes[1].tracks[Opacity] = {{0, {1, Interp::Linear}}};
+        sc.saveExpression(face, "Open", 0);
+        QVERIFY(sc.applyExpression(face, "Neutral", 10));
+        QCOMPARE(sc.shapes[0].at(Opacity, 10), 1.0);
+        QCOMPARE(sc.shapes[1].at(Opacity, 10), 0.0);
+        QCOMPARE(sc.shapes[0].at(Opacity, 0), 0.0);  // earlier frames untouched
+        QVERIFY(sc.shapes[0].tracks[X].empty());     // unchanged values add no keys
+        QVERIFY(!sc.applyExpression(face, "Missing", 10));
+
+        Shape art, bone;
+        art.nodes = {{{0, -10}, {}, {}}, {{100, -10}, {}, {}}, {{100, 10}, {}, {}}};
+        art.closed = true;
+        bone.bone = true;
+        bone.id = 50;
+        bone.tip = {100, 0};
+        sc.shapes.push_back(art);
+        sc.shapes.push_back(bone);
+        QVERIFY(sc.bind(3, {4}, 0));
+        sc.shapes[4].tracks[Rotation] = {{0, {0, Interp::Linear}}, {8, {90, Interp::Linear}}};
+        const auto parts = sc.rig(4, 8);
+        QCOMPARE(parts.size(), size_t(2));  // bone plus the artwork it bends
+        QTemporaryDir dir;
+        QVERIFY(saveRig(parts, dir.filePath("arm.rig")));
+        const auto r = load(dir.filePath("arm.rig"));
+        QVERIFY(r);
+        Scene other;
+        other.shapes = {bone};  // same id already in use
+        const int root = other.insert(r.value().shapes, 1);
+        QVERIFY(other.shapes[root].id != 50 || root == 0);
+        QCOMPARE(other.shapes[1].skin, std::vector<int>{other.shapes[root].id});
+        QCOMPARE(other.canvasPath(1, 0), sc.canvasPath(3, 8));  // posed as saved
+        QCOMPARE(other.shapes[root].keyFrames(), std::set<int>{0});
+        QVERIFY(save(sc, dir.filePath("e.animproj")));
+        Scene back = load(dir.filePath("e.animproj")).value();
+        QCOMPARE(back.shapes[face].expressions.size(), size_t(2));
+        QVERIFY(back.applyExpression(face, "Open", 20));
+        QCOMPARE(back.shapes[1].at(Opacity, 20), 1.0);
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

@@ -329,6 +329,66 @@ void Scene::removeFrames(int at, int count) {
     frames -= count;
 }
 
+void Scene::saveExpression(int i, const QString& name, int frame) {
+    Expression e{name, {}};
+    for (int j : subtree(i)) {
+        Pose pose = shapes[j].pose(frame);
+        for (const int p : {X, Y, Rotation, Scale, Opacity})  // record these even if not yet animated
+            if (!pose.props[p]) pose.props[p] = Key{shapes[j].at(Prop(p), frame), Interp::Linear};
+        e.poses.push_back(pose);
+    }
+    auto& list = shapes[i].expressions;
+    std::erase_if(list, [&](const Expression& old) { return old.name == name; });
+    list.push_back(std::move(e));
+}
+
+bool Scene::applyExpression(int i, const QString& name, int frame) {
+    const auto parts = subtree(i);
+    for (const auto& e : shapes[i].expressions) {
+        if (e.name != name || e.poses.size() != parts.size()) continue;
+        const auto poses = e.poses;
+        for (size_t k = 0; k < parts.size(); ++k) {
+            Shape& s = shapes[parts[k]];
+            Pose pose = poses[k];
+            for (int p = 0; p < PropCount; ++p) {
+                if (!pose.props[p] || !s.tracks[p].empty()) continue;
+                const double current = s.at(Prop(p), frame);
+                if (std::abs(pose.props[p]->value - current) < 1e-9) pose.props[p].reset();  // nothing to change
+                else if (frame > 0) s.tracks[p][0] = {current, Interp::Linear};  // keep the start as it was
+            }
+            s.setPose(frame, pose);
+        }
+        return true;
+    }
+    return false;
+}
+
+std::vector<Shape> Scene::rig(int i, int frame) const {
+    std::set<int> chosen, bones;
+    for (int j : subtree(i)) {
+        chosen.insert(j);
+        if (shapes[j].bone) bones.insert(shapes[j].id);
+    }
+    for (int j = 0; j < int(shapes.size()); ++j)
+        for (int id : shapes[j].skin)
+            if (bones.count(id)) for (int k : subtree(j)) chosen.insert(k);
+    std::set<int> ids;
+    for (int j : chosen) if (shapes[j].id) ids.insert(shapes[j].id);
+    std::vector<Shape> out;
+    for (int j : chosen) {
+        Shape s = shapes[j];
+        const auto still = [&](Track& track) {
+            if (!track.empty()) track = {{0, {valueAt(track, frame, 0), Interp::Linear}}};
+        };
+        for (auto& track : s.tracks) still(track);
+        for (auto& track : s.rgb) still(track);
+        if (!ids.count(s.parent)) s.parent = 0;
+        std::erase_if(s.skin, [&](int id) { return !bones.count(id); });
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
 QTransform Scene::world(int i, int frame) const {
     QTransform t = shapes[i].transform(frame);
     while ((i = parentIndex(i)) >= 0) t *= shapes[i].transform(frame);
@@ -680,10 +740,22 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
             for (const auto& pt : e.points) points.append(QJsonArray{pt.x(), pt.y()});
             erased.append(QJsonObject{{"r", e.radius}, {"points", points}});
         }
+        QJsonArray expressions;
+        for (const auto& e : s.expressions) {
+            QJsonArray poses;
+            const auto one = [](const std::optional<Key>& k) { return toJson(k ? Track{{0, *k}} : Track{}); };
+            for (const auto& pose : e.poses) {
+                QJsonArray values;
+                for (const auto& k : pose.props) values.append(one(k));
+                for (const auto& k : pose.rgb) values.append(one(k));
+                poses.append(values);
+            }
+            expressions.append(QJsonObject{{"name", e.name}, {"poses", poses}});
+        }
         QJsonArray nodes;
         for (const auto& n : s.nodes)
             nodes.append(QJsonArray{n.p.x(), n.p.y(), n.in.x(), n.in.y(), n.out.x(), n.out.y()});
-        shapes.append(QJsonObject{{"erased", erased}, {"blend", int(s.blend)}, {"hidden", s.hidden}, {"locked", s.locked}, {"color2", s.color2.isValid() ? s.color2.name(QColor::HexArgb) : QString()},
+        shapes.append(QJsonObject{{"expressions", expressions}, {"erased", erased}, {"blend", int(s.blend)}, {"hidden", s.hidden}, {"locked", s.locked}, {"color2", s.color2.isValid() ? s.color2.name(QColor::HexArgb) : QString()},
             {"angle", s.gradientAngle}, {"text", s.text}, {"font", s.font}, {"textSize", s.textSize}, {"image", s.image.isEmpty() ? QString() : folder.relativeFilePath(s.image)}, {"skin", skin}, {"mask", s.mask}, {"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
             {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
@@ -738,6 +810,20 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
             for (const auto& pt : value.toObject()["points"].toArray())
                 e.points << QPointF(pt.toArray().at(0).toDouble(), pt.toArray().at(1).toDouble());
             s.erased.push_back(std::move(e));
+        }
+        for (const auto& value : o["expressions"].toArray()) {
+            Expression e{value.toObject()["name"].toString().left(80), {}};
+            for (const auto& entry : value.toObject()["poses"].toArray()) {
+                const auto values = entry.toArray();
+                Pose pose;
+                for (int i = 0; i < PropCount + 3; ++i) {
+                    Track track;
+                    if (!fromJson(values.at(i), track)) return Result<Scene>::fail("Damaged expression");
+                    if (!track.empty()) (i < PropCount ? pose.props[i] : pose.rgb[i - PropCount]) = track.begin()->second;
+                }
+                e.poses.push_back(pose);
+            }
+            s.expressions.push_back(std::move(e));
         }
         s.hidden = o["hidden"].toBool();
         s.locked = o["locked"].toBool();
@@ -817,10 +903,25 @@ int relinkAssets(std::vector<Scene>& scenes, const QString& folder) {
     return int(found.size());
 }
 
+Result<bool> saveRig(std::vector<Shape> parts, const QString& path) {
+    const QFileInfo info(path);
+    const QString folder = info.completeBaseName() + "_assets";
+    for (auto& s : parts) {
+        if (s.image.isEmpty() || s.pixels.isNull()) continue;
+        if (!info.absoluteDir().mkpath(folder)) return Result<bool>::fail("Cannot create " + folder);
+        const auto copy = info.absoluteDir().filePath(folder + "/" + QFileInfo(s.image).completeBaseName() + ".png");
+        if (!s.pixels.save(copy)) return Result<bool>::fail("Cannot write " + copy);
+        s.image = copy;
+    }
+    Scene scene;
+    scene.shapes = std::move(parts);
+    return saveProject({scene}, path);
+}
+
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
-    const auto data = QJsonDocument(QJsonObject{{"version", 23}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 24}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -833,7 +934,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 23) return Out::fail("Not a supported project");
+    if (version < 1 || version > 24) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");

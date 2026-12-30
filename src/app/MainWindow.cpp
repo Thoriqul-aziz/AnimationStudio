@@ -664,6 +664,13 @@ MainWindow::MainWindow() {
     skin->setShortcut(QKeySequence("Ctrl+Shift+O"));
     skin->setCheckable(true);
     connect(skin, &QAction::toggled, this, [this](bool on) { onion = on; canvas->update(); });
+    auto* character = menuBar()->addMenu("&Character");
+    character->addAction("Save expression…", this, [this] { saveExpression(); });
+    character->addAction("Apply expression…", this, [this] { useExpression(false); });
+    character->addAction("Delete expression…", this, [this] { useExpression(true); });
+    character->addSeparator();
+    character->addAction("Save character rig…", this, [this] { saveCharacterRig(); });
+    character->addAction("Insert character rig…", this, [this] { insertCharacterRig(); });
     pluginui::fill(*this, menuBar()->addMenu("&Plugins"));
     menuBar()->addMenu("&Help")->addAction("&About", this, [this] {
         QMessageBox::about(this, "About", "AI Animation Studio " + QApplication::applicationVersion());
@@ -948,6 +955,62 @@ void MainWindow::findMissing() {
     const int found = aas::relinkAssets(all, folder);
     if (found) changeScenes(std::move(all), current, "Relink files");
     QMessageBox::information(this, "Missing files", QString("Found %1 of %2.").arg(found).arg(missing.size()));
+}
+
+void MainWindow::saveExpression() {
+    if (selected < 0) return statusBar()->showMessage("Select the face or character group first", 5000);
+    bool ok = false;
+    const auto name = QInputDialog::getText(this, "Save expression", "Name (for example Smile)",
+                                            QLineEdit::Normal, {}, &ok).trimmed().left(80);
+    if (!ok || name.isEmpty()) return;
+    const auto before = scene;
+    scene.saveExpression(selected, name, frame);
+    commit(before, "Save expression");
+}
+
+void MainWindow::useExpression(bool remove) {
+    QStringList names;
+    if (selected >= 0)
+        for (const auto& e : scene.shapes[selected].expressions) names << e.name;
+    if (names.isEmpty()) return statusBar()->showMessage("The selected layer has no saved expressions", 5000);
+    bool ok = false;
+    const auto name = QInputDialog::getItem(this, remove ? "Delete expression" : "Apply expression",
+                                            "Expression", names, 0, false, &ok);
+    if (!ok) return;
+    const auto before = scene;
+    if (remove)
+        std::erase_if(scene.shapes[selected].expressions, [&](const aas::Expression& e) { return e.name == name; });
+    else {
+        const auto parts = scene.subtree(selected);
+        if (!std::all_of(parts.begin(), parts.end(), [&](int i) { return scene.editable(i); })
+            || !scene.applyExpression(selected, name, frame))
+            return statusBar()->showMessage("Parts are locked, hidden, added or removed since saving", 5000);
+    }
+    commit(before, remove ? "Delete expression" : "Apply expression");
+}
+
+void MainWindow::saveCharacterRig() {
+    if (selected < 0) return statusBar()->showMessage("Select the character's group or root bone first", 5000);
+    QFileDialog d(this, "Save character rig", {}, "Character rig (*.rig)");
+    d.setAcceptMode(QFileDialog::AcceptSave);
+    d.setDefaultSuffix("rig");
+    if (!d.exec()) return;
+    const auto r = aas::saveRig(scene.rig(selected, frame), d.selectedFiles().value(0));
+    if (!r) QMessageBox::warning(this, "Save rig", r.error());
+}
+
+void MainWindow::insertCharacterRig() {
+    const auto path = QFileDialog::getOpenFileName(this, "Insert character rig", {}, "Character rig (*.rig)");
+    if (path.isEmpty()) return;
+    const auto r = aas::load(path);
+    if (!r || r.value().shapes.empty()) {
+        QMessageBox::warning(this, "Insert rig", r ? QString("The rig is empty") : r.error());
+        return;
+    }
+    stop();
+    const auto before = scene;
+    selected = scene.insert(r.value().shapes, int(scene.shapes.size()));
+    commit(before, "Insert rig");
 }
 
 void MainWindow::toggleHidden() {

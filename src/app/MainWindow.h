@@ -41,6 +41,10 @@ public:
     void toggleHidden();
     void rememberFile(const QString& path);  // newest first, at most eight
     void findMissing();
+    void saveExpression();
+    void useExpression(bool remove);
+    void saveCharacterRig();
+    void insertCharacterRig();
     void toggleLocked();
     void renameLayer();
     void moveLayer(int step);

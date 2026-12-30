@@ -10,7 +10,7 @@ Status: **Verified** = you reported it working on Windows (0.33.0, or checklist 
 | Drawing | basic shapes | pencil, pen, polygon, star, text, gradients, SVG (subset), grid, snapping, guides, fill, eraser (tested on Linux) | spline tool, join/split paths, tablet pressure, palettes |
 | Layers | | groups, masks, hide/lock, order, blend, images | camera/filter/reference layers, nested compositions |
 | Effects | | blur, shadow, glow, colour correction | motion blur, levels, curves, distortion, noise |
-| Rigging | | bones, FK, two-bone IK, limits, path skinning | longer IK chains, weight/mesh editing, facial controls, rig templates |
+| Rigging | | bones, FK, two-bone IK, limits, path skinning, saved expressions, rig files (tested on Linux) | longer IK chains, weight/mesh editing, facial control sliders |
 | Camera | | pan and zoom keys, preview, export (tested) | camera rotation, camera curves |
 | Scenes, storyboard | | multiple scenes, script panels, illustrations | sketches, transitions, notes, episodes |
 | Audio | playback | tracks, trim, fades, waveform | splitting, looping, audio-only export |

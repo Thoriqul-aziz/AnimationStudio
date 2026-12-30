@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.50.0
+- Saved expressions and reusable character rigs; project format version 24.
 ## 0.49.0
 - Grid, snapping, guides, fill tool, eraser; project format version 23.
 ## 0.48.0

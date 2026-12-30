@@ -42,6 +42,9 @@ struct Pose {
 // One eraser stroke in the shape's own coordinates.
 struct Erasure { double radius; QPolygonF points; };
 
+// A named pose of a layer and everything under it (a smile, a blink, a hand shape).
+struct Expression { QString name; std::vector<Pose> poses; };
+
 struct Shape {
     std::vector<Node> nodes;  // Bezier path when not empty
     bool closed = false;
@@ -58,6 +61,7 @@ struct Shape {
     bool hidden = false, locked = false;  // both also apply to everything inside
     Blend blend = Blend::Normal;  // per shape; groups do not pass it on
     std::vector<Erasure> erased;  // non-destructive; can be restored
+    std::vector<Expression> expressions;
     bool mask = false;  // inside a group: clips the other members, not drawn
     QPainterPath outline() const;  // any shape kind, local coordinates
     QPainterPath path() const;
@@ -116,6 +120,10 @@ struct Scene {
     double cameraZoom(int frame) const;
     QTransform camera(int frame) const;
     // Retime everything from frame `at`: shape, color and camera keys and audio starts.
+    void saveExpression(int i, const QString& name, int frame);  // replaces the same name
+    bool applyExpression(int i, const QString& name, int frame);  // false if the parts no longer match
+    // Copy of a character posed as at `frame`, without animation, including artwork bent by its bones.
+    std::vector<Shape> rig(int i, int frame) const;
     void insertFrames(int at, int count);
     void removeFrames(int at, int count);  // scene coordinates to output pixels
     std::set<int> cameraKeys() const;
@@ -153,6 +161,8 @@ Result<Scene> load(const QString& path);  // first scene only
 QStringList missingAssets(const std::vector<Scene>& scenes);
 // Looks under `folder` for files with the same names and repoints to them. Returns how many were found.
 int relinkAssets(std::vector<Scene>& scenes, const QString& folder);
+// A .rig file holds one character; its pictures are copied next to it.
+Result<bool> saveRig(std::vector<Shape> parts, const QString& path);
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path);
 Result<std::vector<Scene>> loadProject(const QString& path);
 // Writes frame_00000.png onward. keepGoing gets the count done; false cancels.
