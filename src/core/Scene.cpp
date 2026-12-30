@@ -1,5 +1,7 @@
 #include "core/Scene.h"
 #include <QDir>
+#include <QDirIterator>
+#include <QHash>
 #include <QFileInfo>
 #include <QFile>
 #include <QJsonArray>
@@ -754,6 +756,39 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
     return Result<Scene>::ok(std::move(sc));
 }
 }  // namespace
+
+QStringList missingAssets(const std::vector<Scene>& scenes) {
+    QStringList out;
+    const auto check = [&](const QString& path) {
+        if (!path.isEmpty() && !QFile::exists(path) && !out.contains(path)) out << path;
+    };
+    for (const auto& scene : scenes) {
+        for (const auto& s : scene.shapes) check(s.image);
+        for (const auto& a : scene.audio) check(a.path);
+    }
+    return out;
+}
+
+int relinkAssets(std::vector<Scene>& scenes, const QString& folder) {
+    QHash<QString, QString> found;  // old path -> new path
+    QHash<QString, QString> wanted;  // lower-case file name -> old path
+    for (const auto& path : missingAssets(scenes)) wanted.insert(QFileInfo(path).fileName().toLower(), path);
+    QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
+    for (int seen = 0; it.hasNext() && seen < 20000 && !wanted.isEmpty(); ++seen) {
+        const auto path = it.next();
+        if (const auto old = wanted.take(it.fileName().toLower()); !old.isEmpty()) found.insert(old, path);
+    }
+    for (auto& scene : scenes) {
+        for (auto& s : scene.shapes)
+            if (found.contains(s.image)) {
+                s.image = found.value(s.image);
+                s.pixels = QImage(s.image);
+            }
+        for (auto& a : scene.audio)
+            if (found.contains(a.path)) a.path = found.value(a.path);
+    }
+    return int(found.size());
+}
 
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;

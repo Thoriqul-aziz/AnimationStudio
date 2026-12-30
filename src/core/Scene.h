@@ -1,6 +1,7 @@
 #pragma once
 #include "core/Result.h"
 #include <QColor>
+#include <QStringList>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
@@ -143,6 +144,10 @@ struct Scene {
 void paint(QPainter& painter, const Scene& scene, int frame);
 Result<bool> save(const Scene& scene, const QString& path);
 Result<Scene> load(const QString& path);  // first scene only
+// Pictures and sounds that the scenes use but that are not on disk.
+QStringList missingAssets(const std::vector<Scene>& scenes);
+// Looks under `folder` for files with the same names and repoints to them. Returns how many were found.
+int relinkAssets(std::vector<Scene>& scenes, const QString& folder);
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path);
 Result<std::vector<Scene>> loadProject(const QString& path);
 // Writes frame_00000.png onward. keepGoing gets the count done; false cancels.

@@ -41,6 +41,10 @@ Enter your Google API key first; requests may be charged. Images, voice and stor
 Lip-sync: group mouth shapes. Loudness method: closed at the bottom, widest at the top.
 Rhubarb method: name them A, B, C, D (E, F, G, H, X optional).
 
+## Files
+File > Open recent lists the last eight projects. If pictures or sounds were moved, File > Find missing files
+searches a folder for files with the same names.
+
 ## If something goes wrong
 Changes are autosaved every minute and offered back after a crash. Each save keeps .bak1 to .bak3.
 The log is studio.log in %LOCALAPPDATA%\AIAnimationStudio\AIAnimationStudio.

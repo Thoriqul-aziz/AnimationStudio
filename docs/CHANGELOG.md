@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.46.0
+- Recent files; find and relink missing assets.
 ## 0.45.0
 - Glow and color correction; project format version 22.
 ## 0.44.0

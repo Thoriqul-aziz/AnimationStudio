@@ -33,6 +33,8 @@ public:
     void copyPose();  // selected layer and everything under it
     void pastePose();
     void toggleHidden();
+    void rememberFile(const QString& path);  // newest first, at most eight
+    void findMissing();
     void toggleLocked();
     void renameLayer();
     void moveLayer(int step);

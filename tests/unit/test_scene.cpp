@@ -1270,6 +1270,32 @@ private slots:
         QVERIFY(save(sc, dir.filePath("e.animproj")));
         QCOMPARE(load(dir.filePath("e.animproj")).value().shapes[0].at(Glow, 0), 1.0);
     }
+    void missingFilesAndRecent() {
+        QTemporaryDir dir;
+        QImage red(4, 4, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        QVERIFY(QDir(dir.path()).mkpath("moved/deep"));
+        QVERIFY(red.save(dir.filePath("moved/deep/Face.png")));
+        Scene sc;
+        Shape s;
+        s.image = dir.filePath("gone/face.png");
+        sc.shapes = {s};
+        sc.audio = {{dir.filePath("gone/voice.wav")}};
+        std::vector<Scene> scenes{sc, sc};
+        QCOMPARE(missingAssets(scenes).size(), 2);
+        QCOMPARE(relinkAssets(scenes, dir.filePath("moved")), 1);
+        QCOMPARE(scenes[1].shapes[0].pixels.pixelColor(0, 0), QColor(Qt::red));
+        QCOMPARE(missingAssets(scenes).size(), 1);  // the sound is still missing
+
+        QSettings().remove("recent");
+        MainWindow w;
+        for (int i = 0; i < 10; ++i) w.rememberFile(dir.filePath(QString("%1.animproj").arg(i)));
+        w.rememberFile(dir.filePath("5.animproj"));
+        const auto recent = QSettings().value("recent").toStringList();
+        QCOMPARE(recent.size(), 8);
+        QVERIFY(recent[0].endsWith("5.animproj") && recent[1].endsWith("9.animproj"));
+        QSettings().remove("recent");
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

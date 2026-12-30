@@ -17,7 +17,7 @@ Status: **Verified** = you reported it working on Windows (0.33.0, or checklist 
 | Export | MP4 | batch MP4, PNG sequence, SVG frame, WebM, MOV, GIF, transparency (tested on Linux) | AVI, JPEG, codec options, render pause |
 | AI (Google only) | | image, references, characters, voice, storyboard (fake server; never called Google) | provider manager, inpaint/outpaint, music, effects, queue |
 | Lip-sync | | loudness, Rhubarb (stand-in program) | |
-| Safety, extension | | autosave, recovery, backups, shortcuts, themes, plugins v1 | asset relinking, recent files, saved workspaces |
+| Safety, extension | | autosave, recovery, backups, shortcuts, themes, plugins v1, recent files, relinking | saved workspaces |
 
 Also open: project licence, performance measurements, tutorials.
 

@@ -318,6 +318,19 @@ MainWindow::MainWindow() {
         const auto p = QFileDialog::getOpenFileName(this, "Open", {}, "Projects (*.animproj);;Backups (*.bak1 *.bak2 *.bak3)");
         if (!p.isEmpty()) openFile(p);
     });
+    auto* recentMenu = file->addMenu("Open recent");
+    connect(recentMenu, &QMenu::aboutToShow, this, [this, recentMenu] {
+        recentMenu->clear();
+        const auto recent = QSettings().value("recent").toStringList();
+        for (const auto& path : recent) {
+            auto* action = recentMenu->addAction(QDir::toNativeSeparators(path).replace("&", "&&"));
+            action->setEnabled(QFile::exists(path));
+            connect(action, &QAction::triggered, this, [this, path] { if (maybeSave()) openFile(path); },
+                    Qt::QueuedConnection);
+        }
+        if (recent.isEmpty()) recentMenu->addAction("(none)")->setEnabled(false);
+    });
+    file->addAction("Find missing files…", this, [this] { findMissing(); });
     file->addAction("Save", QKeySequence::Save, this, [this] { saveFile(false); });
     file->addAction("Save as…", QKeySequence::SaveAs, this, [this] { saveFile(true); });
     file->addAction("Import SVG…", this, [this] {
@@ -850,6 +863,28 @@ void MainWindow::pastePose() {
     commit(before, "Paste pose");
 }
 
+void MainWindow::rememberFile(const QString& path) {
+    if (path.contains(".bak")) return;
+    QSettings settings;
+    auto recent = settings.value("recent").toStringList();
+    const auto full = QFileInfo(path).absoluteFilePath();
+    recent.removeAll(full);
+    recent.prepend(full);
+    settings.setValue("recent", QStringList(recent.mid(0, 8)));
+}
+
+void MainWindow::findMissing() {
+    auto all = project();
+    const auto missing = aas::missingAssets(all);
+    if (missing.isEmpty()) return statusBar()->showMessage("No files are missing", 5000);
+    const auto folder = QFileDialog::getExistingDirectory(this,
+        QString("Choose a folder to search for %1 missing file(s)").arg(missing.size()));
+    if (folder.isEmpty()) return;
+    const int found = aas::relinkAssets(all, folder);
+    if (found) changeScenes(std::move(all), current, "Relink files");
+    QMessageBox::information(this, "Missing files", QString("Found %1 of %2.").arg(found).arg(missing.size()));
+}
+
 void MainWindow::toggleHidden() {
     if (selected < 0) return;
     const auto before = scene;
@@ -970,6 +1005,9 @@ bool MainWindow::openFile(const QString& path) {
     auto r = aas::loadProject(path);
     if (!r) { QMessageBox::warning(this, "Open failed", r.error()); return false; }
     reset(r.value(), path);
+    rememberFile(path);
+    if (const auto missing = aas::missingAssets(r.value()); !missing.isEmpty())
+        statusBar()->showMessage(QString("%1 file(s) missing. Use File > Find missing files.").arg(missing.size()));
     return true;
 }
 
@@ -988,6 +1026,7 @@ bool MainWindow::saveFile(bool askPath) {
     if (!r) { QMessageBox::warning(this, "Save failed", r.error()); return false; }
     filePath = path;
     history.setClean();
+    rememberFile(path);
     recovery->discard();
     return true;
 }
