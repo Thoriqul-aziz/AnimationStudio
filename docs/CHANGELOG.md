@@ -1,6 +1,10 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.42.0
+- Camera pan and zoom; project format version 21.
+- Fixed: a crash when opening very old or incomplete project files.
+
 ## Docs
 - Feature matrix and Windows test checklist.
 ## 0.41.0

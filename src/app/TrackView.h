@@ -39,6 +39,18 @@ protected:
                 p.drawPolygon(QPolygonF{c + QPointF(0, -5), c + QPointF(5, 0), c + QPointF(0, 5), c + QPointF(-5, 0)});
             }
         }
+        if (const auto keys = win.scene.cameraKeys(); !keys.empty()) {
+            p.setPen(palette().text().color());
+            p.drawText(QRect(6, n * kRow, kLabel - 6, kRow), Qt::AlignVCenter, "Camera");
+            for (int f : keys) {
+                const int at = dragShape == kCamera && f == from ? to : f;
+                if (at >= win.scene.frames) continue;
+                const QPointF c(xOf(at), n * kRow + kRow / 2.0);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(0, 150, 220));
+                p.drawPolygon(QPolygonF{c + QPointF(0, -5), c + QPointF(5, 0), c + QPointF(0, 5), c + QPointF(-5, 0)});
+            }
+        }
         p.setPen(QColor(230, 90, 90));
         p.drawLine(xOf(win.frame), 0, xOf(win.frame), height());
     }
@@ -55,16 +67,31 @@ protected:
                     from = to = f;
                 }
         }
-        if (e->position().x() >= kLabel) win.frame = dragShape >= 0 ? from : frameAt(e->position().x());
+        if (row == n)
+            for (int f : win.scene.cameraKeys())
+                if (f < win.scene.frames && std::abs(xOf(f) - e->position().x()) <= 6) {
+                    dragShape = kCamera;
+                    from = to = f;
+                }
+        if (e->position().x() >= kLabel) win.frame = dragShape != -1 ? from : frameAt(e->position().x());
         win.refresh();
     }
     void mouseMoveEvent(QMouseEvent* e) override {
         if (!(e->buttons() & Qt::LeftButton)) return;
-        if (dragShape >= 0) { to = frameAt(e->position().x()); update(); }
+        if (dragShape != -1) { to = frameAt(e->position().x()); update(); }
         else if (e->position().x() >= kLabel) { win.frame = frameAt(e->position().x()); win.refresh(); }
     }
     void mouseReleaseEvent(QMouseEvent* e) override {
-        if (e->button() != Qt::LeftButton || dragShape < 0) return;
+        if (e->button() != Qt::LeftButton || dragShape == -1) return;
+        if (dragShape == kCamera) {
+            dragShape = -1;
+            const auto before = win.scene;
+            if (win.scene.moveCameraKeys(from, to)) {
+                win.frame = to;
+                win.commit(before, "Move camera keys");
+            }
+            return update();
+        }
         const int shape = dragShape;
         dragShape = -1;
         if (shape < int(win.scene.shapes.size())) {
@@ -77,6 +104,7 @@ protected:
         update();
     }
 private:
+    static constexpr int kCamera = -2;
     MainWindow& win;
     int dragShape = -1, from = 0, to = 0;
 };

@@ -240,6 +240,32 @@ std::vector<int> Scene::masksOn(int i) const {
             if (k != i && isMask(k) && !shapes[k].hidden && parentIndex(k) == up) out.push_back(k);
     return out;
 }
+QPointF Scene::cameraPan(int frame) const {
+    return {valueAt(cameraTracks[0], frame, 0), valueAt(cameraTracks[1], frame, 0)};
+}
+double Scene::cameraZoom(int frame) const {
+    return std::clamp(valueAt(cameraTracks[2], frame, 1), 0.05, 20.0);
+}
+QTransform Scene::camera(int frame) const {
+    const QPointF centre(width / 2.0, height / 2.0), at = centre + cameraPan(frame);
+    QTransform out;
+    out.translate(centre.x(), centre.y());
+    out.scale(cameraZoom(frame), cameraZoom(frame));
+    out.translate(-at.x(), -at.y());
+    return out;
+}
+std::set<int> Scene::cameraKeys() const {
+    std::set<int> out;
+    for (const auto& track : cameraTracks) for (const auto& [f, k] : track) out.insert(f);
+    return out;
+}
+bool Scene::moveCameraKeys(int from, int to) {
+    const auto keys = cameraKeys();
+    if (from == to || !keys.count(from) || keys.count(to)) return false;
+    for (auto& track : cameraTracks)
+        if (auto node = track.extract(from)) { node.key() = to; track.insert(std::move(node)); }
+    return true;
+}
 QTransform Scene::world(int i, int frame) const {
     QTransform t = shapes[i].transform(frame);
     while ((i = parentIndex(i)) >= 0) t *= shapes[i].transform(frame);
@@ -465,7 +491,9 @@ void paint(QPainter& p, const Scene& scene, int frame) {
         } else {  // filtered shapes go through an offscreen image at scene resolution
             const double pad = soft + 24;
             const QRect area = (scene.bounds(i, frame).adjusted(-pad, -pad, pad, pad)
-                & QRectF(-pad, -pad, scene.width + 2 * pad, scene.height + 2 * pad)).toAlignedRect();
+                & QRectF(0, 0, scene.width, scene.height)
+                    .united(scene.camera(frame).inverted().mapRect(QRectF(0, 0, scene.width, scene.height)))
+                    .adjusted(-pad, -pad, pad, pad)).toAlignedRect();
             if (!area.isEmpty()) {
                 QImage layer(area.size(), QImage::Format_ARGB32_Premultiplied);
                 layer.fill(Qt::transparent);
@@ -542,7 +570,9 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
     for (const auto& t : scene.audio)
         audio.append(QJsonObject{{"path", folder.relativeFilePath(t.path)}, {"start", t.start}, {"volume", t.volume},
             {"trimIn", t.trimIn}, {"trimOut", t.trimOut}, {"fadeIn", t.fadeIn}, {"fadeOut", t.fadeOut}});
-    return {{"audioTracks", audio},
+    return {{"camera", QJsonArray{toJson(scene.cameraTracks[0]), toJson(scene.cameraTracks[1]),
+                                  toJson(scene.cameraTracks[2])}},
+        {"audioTracks", audio},
         {"name", scene.name}, {"width", scene.width}, {"height", scene.height},
         {"fps", scene.fps}, {"frames", scene.frames}, {"shapes", shapes}};
 }
@@ -550,6 +580,9 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
 Result<Scene> sceneFromJson(const QJsonObject& root) {
     Scene sc;
     sc.name = root["name"].toString();
+    for (int i = 0; i < 3; ++i)
+        if (!fromJson(root["camera"].toArray().at(i), sc.cameraTracks[i]))
+            return Result<Scene>::fail("Damaged camera keyframe");
     sc.width = root["width"].toInt();
     sc.height = root["height"].toInt();
     sc.fps = root["fps"].toInt();
@@ -594,13 +627,13 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
         s.color = QColor(o["color"].toString());
         s.size = {o["w"].toDouble(), o["h"].toDouble()};
         for (const auto& pt : o["stroke"].toArray())
-            s.stroke << QPointF(pt.toArray()[0].toDouble(), pt.toArray()[1].toDouble());
+            s.stroke << QPointF(pt.toArray().at(0).toDouble(), pt.toArray().at(1).toDouble());
         const auto tracks = o["tracks"].toArray();
         if (tracks.size() < 5 || tracks.size() > PropCount || !s.color.isValid())
             return Result<Scene>::fail("Damaged shape: " + s.name);
         bool good = true;
         for (int p = 0; p < PropCount; ++p) good &= fromJson(tracks[p], s.tracks[p]);
-        for (int i = 0; i < 3; ++i) good &= fromJson(o["rgb"].toArray()[i], s.rgb[i]);
+        for (int i = 0; i < 3; ++i) good &= fromJson(o["rgb"].toArray().at(i), s.rgb[i]);
         if (!good) return Result<Scene>::fail("Damaged keyframe in " + s.name);
         sc.shapes.push_back(std::move(s));
     }
@@ -620,7 +653,7 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
-    const auto data = QJsonDocument(QJsonObject{{"version", 20}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 21}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -633,7 +666,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 20) return Out::fail("Not a supported project");
+    if (version < 1 || version > 21) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");
@@ -678,6 +711,7 @@ Result<int> exportPng(const Scene& scene, const QString& directory,
         QImage image(scene.width, scene.height, QImage::Format_ARGB32_Premultiplied);
         image.fill(Qt::white);
         QPainter p(&image);
+        p.setTransform(scene.camera(f));
         paint(p, scene, f);
         p.end();
         const auto path = QDir(directory).filePath(QString("frame_%1.png").arg(f, 5, 10, QChar('0')));

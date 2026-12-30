@@ -533,8 +533,8 @@ MainWindow::MainWindow() {
     auto* bar = addToolBar("Tools");
     bar->setObjectName("Tools");
     auto* group = new QActionGroup(this);
-    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil", "Pen", "Bone", "Polygon", "Star", "Text"};
-    for (int i = 0; i < 9; ++i) {
+    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil", "Pen", "Bone", "Polygon", "Star", "Text", "Camera"};
+    for (int i = 0; i < 10; ++i) {
         auto* a = group->addAction(bar->addAction(tools[i], this, [this, i] {
             canvas->finishPen(false);
             tool = Tool(i);
@@ -555,6 +555,22 @@ MainWindow::MainWindow() {
     view->setTitle("&View");
     menuBar()->addMenu(view);
     view->addSeparator();
+    auto* through = view->addAction("View through camera");
+    through->setShortcut(QKeySequence("Ctrl+Shift+C"));
+    through->setCheckable(true);
+    connect(through, &QAction::toggled, this, [this](bool on) { throughCamera = on; canvas->update(); });
+    view->addAction("Remove camera keys at this frame", this, [this] {
+        const auto before = scene;
+        size_t n = 0;
+        for (auto& track : scene.cameraTracks) n += track.erase(frame);
+        if (n) commit(before, "Remove camera keys");
+    });
+    view->addAction("Reset camera", this, [this] {
+        if (scene.cameraKeys().empty()) return;
+        const auto before = scene;
+        for (auto& track : scene.cameraTracks) track.clear();
+        commit(before, "Reset camera");
+    });
     auto* skin = view->addAction("Onion skin");
     skin->setShortcut(QKeySequence("Ctrl+Shift+O"));
     skin->setCheckable(true);
@@ -826,6 +842,12 @@ void MainWindow::renameLayer() {
     commit(before, "Rename layer");
 }
 
+void MainWindow::setCamera(QPointF pan, double zoom) {
+    const double values[]{pan.x(), pan.y(), zoom};
+    for (int i = 0; i < 3; ++i) scene.cameraTracks[i][frame] = key(values[i]);
+    refresh();
+}
+
 void MainWindow::refresh() {
     syncVoices();
     {
@@ -864,7 +886,7 @@ void MainWindow::refresh() {
     if (selected >= 0) keyed |= scene.shapes[selected].rgb[0].count(frame) > 0;
     frameLabel->setText(QString("Frame %1 / %2%3").arg(frame).arg(scene.frames - 1).arg(keyed ? " (key)" : ""));
     canvas->update();
-    trackView->setMinimumHeight(n * TrackView::kRow);
+    trackView->setMinimumHeight((n + 1) * TrackView::kRow);
     trackView->update();
     curve->update();
     waveView->sync();

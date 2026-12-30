@@ -12,6 +12,11 @@ Edit > Scene settings sets size, frame rate and length. Edit > Preferences sets 
 
 Edit > Keyboard shortcuts changes any command's keys. See TROUBLESHOOTING.md for common problems.
 
+## Camera
+Choose the Camera tool, move to a frame, drag to pan and use the wheel to zoom; each sets a keyframe.
+The dashed frame shows the shot. View > View through camera (Ctrl+Shift+C) previews it; editing is off there.
+Drag the blue diamonds in the timeline to retime. Reset or remove keys from the View menu.
+
 ## Organise
 Ctrl+] and Ctrl+[ move a layer forward or back. Edit > Blend mode changes how a shape mixes with what is below.
 Ctrl+H hides a layer, Ctrl+L locks it, F2 renames it. Ctrl+Shift+O shows onion skin (red before, green after).

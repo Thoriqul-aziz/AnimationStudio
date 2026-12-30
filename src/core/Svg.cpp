@@ -228,6 +228,10 @@ Result<bool> exportSvg(const Scene& scene, int frame, const QString& path) {
         return d.trimmed();
     };
     int clips = 0;
+    const QTransform cam = scene.camera(frame);
+    xml.writeStartElement("g");
+    xml.writeAttribute("transform", QString("matrix(%1 %2 %3 %4 %5 %6)")
+        .arg(cam.m11()).arg(cam.m12()).arg(cam.m21()).arg(cam.m22()).arg(cam.dx()).arg(cam.dy()));
     for (int i = 0; i < int(scene.shapes.size()); ++i) {
         const auto& s = scene.shapes[i];
         if (s.group || s.bone || scene.isMask(i) || !scene.visible(i) || !s.image.isEmpty()) continue;  // bitmaps are left out
@@ -284,6 +288,7 @@ Result<bool> exportSvg(const Scene& scene, int frame, const QString& path) {
         xml.writeAttribute("opacity", QString::number(scene.opacity(i, frame) * c.alphaF()));
         for (size_t k = 0; k < masks.size(); ++k) xml.writeEndElement();
     }
+    xml.writeEndElement();  // camera
     xml.writeEndDocument();
     if (!file.commit()) return Result<bool>::fail(file.errorString());
     return Result<bool>::ok(true);

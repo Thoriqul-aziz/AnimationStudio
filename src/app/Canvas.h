@@ -40,8 +40,20 @@ protected:
         p.setTransform(view());
         const QTransform toScreen = p.transform();
         const QRectF page(0, 0, win.scene.width, win.scene.height);
-        p.fillRect(page, Qt::white);
-        p.setClipRect(page);
+        if (win.throughCamera) {  // exactly what will be rendered
+            p.fillRect(page, Qt::white);
+            p.setClipRect(page);
+            p.setTransform(win.scene.camera(win.frame), true);
+            aas::paint(p, win.scene, win.frame);
+            return;
+        }
+        const QRectF shot = win.scene.camera(win.frame).inverted().mapRect(page);
+        QPainterPath paper;
+        paper.setFillRule(Qt::WindingFill);
+        paper.addRect(page);
+        paper.addRect(shot);
+        p.fillPath(paper, Qt::white);
+        p.setClipPath(paper);
         if (win.onion && !win.playing()) drawOnionSkin(p);
         aas::paint(p, win.scene, win.frame);
         if (win.selected >= 0) {
@@ -68,6 +80,14 @@ protected:
             p.setBrush(c);
             p.drawEllipse(a, 5 / view().m11(), 5 / view().m11());
             p.drawEllipse(b, 3 / view().m11(), 3 / view().m11());
+        }
+        if (shot != page || win.tool == MainWindow::Camera) {
+            p.setTransform(toScreen);
+            p.setClipping(false);
+            p.setOpacity(1);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(0, 150, 220), 0, Qt::DashLine));
+            p.drawRect(shot);
         }
         if (!draft.nodes.empty()) {
             p.setTransform(toScreen);
@@ -106,10 +126,15 @@ protected:
     }
     void mousePressEvent(QMouseEvent* e) override {
         last = e->position();
-        if (e->button() != Qt::LeftButton) return;
+        if (e->button() != Qt::LeftButton || win.throughCamera) return;
         win.stop();
         before = win.scene;
         start = view().inverted().map(e->position());
+        if (win.tool == MainWindow::Camera) {
+            origin = win.scene.cameraPan(win.frame);
+            dragging = true;
+            return;
+        }
         if (win.tool == MainWindow::Pen) {
             if (draft.nodes.size() > 2
                 && QLineF(view().map(draft.nodes[0].p), e->position()).length() < 8) return finishPen(true);
@@ -200,6 +225,11 @@ protected:
             n.in = -n.out;
             return update();
         }
+        if (dragging && win.tool == MainWindow::Camera) {
+            win.setCamera(origin + view().inverted().map(e->position()) - start, win.scene.cameraZoom(win.frame));
+            moved = true;
+            return;
+        }
         if (!dragging || win.selected < 0) return;
         if (editNode >= 0 && path()) {
             auto& n = path()->nodes[editNode];
@@ -263,11 +293,25 @@ protected:
         penDown = false;
         if (e->button() != Qt::LeftButton || !dragging) return;
         dragging = false;
+        if (win.tool == MainWindow::Camera) {
+            if (moved) win.commit(before, "Move camera");
+            moved = false;
+            return;
+        }
         if (moved) win.commit(before, win.tool == MainWindow::Select ? "Move" : "Draw");
         else if (win.tool != MainWindow::Select) { win.scene = before; win.selected = -1; win.refresh(); }
         moved = false;
     }
     void wheelEvent(QWheelEvent* e) override {
+        if (win.tool == MainWindow::Camera && e->angleDelta().y() != 0) {  // zoom the camera, not the view
+            win.stop();
+            const auto old = win.scene;
+            const double factor = e->angleDelta().y() > 0 ? 1.1 : 1 / 1.1;
+            win.setCamera(win.scene.cameraPan(win.frame),
+                          std::clamp(win.scene.cameraZoom(win.frame) * factor, 0.05, 20.0));
+            win.commit(old, "Zoom camera");
+            return;
+        }
         zoom = std::clamp(zoom * (e->angleDelta().y() > 0 ? 1.15 : 1 / 1.15), 0.1, 16.0);
         update();
     }

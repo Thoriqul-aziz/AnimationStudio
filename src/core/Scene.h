@@ -96,6 +96,12 @@ struct Scene {
     std::vector<Shape> shapes;  // bottom to top
     QString name;
     std::vector<AudioTrack> audio;
+    std::array<Track, 3> cameraTracks;  // pan x, pan y (from the page centre), zoom
+    QPointF cameraPan(int frame) const;
+    double cameraZoom(int frame) const;
+    QTransform camera(int frame) const;  // scene coordinates to output pixels
+    std::set<int> cameraKeys() const;
+    bool moveCameraKeys(int from, int to);  // refuses to overwrite
     int parentIndex(int i) const;
     int depth(int i) const;
     bool isMask(int i) const;

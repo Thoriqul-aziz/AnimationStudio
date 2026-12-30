@@ -6,11 +6,12 @@ Status: **Verified** = you reported it working on Windows (0.33.0, or checklist 
 | Area | Verified | Tested / Implemented | Missing |
 |---|---|---|---|
 | Foundation | build, installer, launch | icon and file association (implemented) | |
-| Animation | keyframe and play a shape, save/reopen | easing, curves, timeline, onion skin | insert/delete frame, keyframe copy, playback range, preview quality, camera |
+| Animation | keyframe and play a shape, save/reopen | easing, curves, timeline, onion skin | insert/delete frame, keyframe copy, playback range, preview quality |
 | Drawing | basic shapes | pencil, pen, polygon, star, text, gradients, SVG (subset) | fill/eraser/spline tools, join/split paths, tablet pressure, palettes, grid, guides |
 | Layers | | groups, masks, hide/lock, order, blend, images | camera/filter/reference layers, nested compositions |
 | Effects | | blur, shadow | motion blur, glow, colour correction, distortion, noise |
 | Rigging | | bones, FK, two-bone IK, limits, path skinning | longer IK chains, weight/mesh editing, facial controls, rig templates |
+| Camera | | pan and zoom keys, preview, export (tested) | camera rotation, camera curves |
 | Scenes, storyboard | | multiple scenes, script panels, illustrations | sketches, transitions, notes, episodes |
 | Audio | playback | tracks, trim, fades, waveform | splitting, looping, audio-only export |
 | Export | MP4 | batch MP4, PNG sequence, SVG frame | WebM, MOV, AVI, GIF, JPEG, alpha, codec options, render pause |

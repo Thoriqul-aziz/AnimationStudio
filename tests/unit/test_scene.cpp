@@ -1127,6 +1127,56 @@ private slots:
         QVERIFY(plugins::read(dir.path()).value().fingerprint != slow.fingerprint);
         QVERIFY(plugins::run(slow, "a", sc).error().contains("changed"));
     }
+    void cameraPanZoom() {
+        Scene sc;
+        sc.width = sc.height = 100;
+        Shape s;
+        s.size = {10, 10};
+        s.color = Qt::red;
+        s.tracks[X] = {{0, {150, Interp::Linear}}};  // outside the page
+        s.tracks[Y] = {{0, {50, Interp::Linear}}};
+        sc.shapes = {s};
+        sc.frames = 2;
+        sc.cameraTracks[0] = {{0, {0, Interp::Linear}}, {1, {100, Interp::Linear}}};
+        QTemporaryDir dir;
+        QCOMPARE(exportPng(sc, dir.path()).value(), 2);
+        QCOMPARE(QImage(dir.filePath("frame_00000.png")).pixelColor(50, 50), QColor(Qt::white));
+        QCOMPARE(QImage(dir.filePath("frame_00001.png")).pixelColor(50, 50), QColor(Qt::red));
+        sc.cameraTracks[2] = {{1, {2, Interp::Linear}}};
+        QCOMPARE(sc.camera(1).map(QPointF(150, 50)), QPointF(50, 50));
+        QCOMPARE(sc.camera(1).map(QPointF(160, 50)), QPointF(70, 50));
+        QVERIFY(save(sc, dir.filePath("c.animproj")));
+        QCOMPARE(load(dir.filePath("c.animproj")).value().camera(1), sc.camera(1));
+        QVERIFY(!sc.moveCameraKeys(0, 1));
+        QVERIFY(sc.moveCameraKeys(1, 5));
+        QCOMPARE(sc.cameraKeys(), (std::set<int>{0, 5}));
+
+        MainWindow w;
+        w.show();
+        auto* c = static_cast<Canvas*>(w.centralWidget());
+        w.tool = MainWindow::Camera;
+        const QPoint a = c->view().map(QPoint(400, 300)), b = c->view().map(QPoint(600, 300));
+        QTest::mousePress(c, Qt::LeftButton, {}, a);
+        QMouseEvent move(QEvent::MouseMove, b, c->mapToGlobal(b), Qt::NoButton, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(c, &move);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, b);
+        QVERIFY(std::abs(w.scene.cameraPan(0).x() - 200) < 5);
+        w.history.undo();
+        QVERIFY(w.scene.cameraKeys().empty());
+        w.history.setClean();
+    }
+    void oldAndSparseFilesDoNotCrash() {
+        QTemporaryDir dir;  // version 1: no color keys, camera or other later fields
+        QFile f(dir.filePath("v1.animproj"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{\"version\":1,\"width\":10,\"height\":10,\"fps\":24,\"frames\":2,\"shapes\":"
+                "[{\"name\":\"old\",\"color\":\"#ff0000\",\"w\":4,\"h\":4,\"stroke\":[[]],"
+                "\"tracks\":[[],[],[],[],[]]}]}");
+        f.close();
+        const auto r = load(f.fileName());
+        QVERIFY(r);
+        QCOMPARE(r.value().shapes.size(), size_t(1));
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

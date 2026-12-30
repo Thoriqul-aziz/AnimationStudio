@@ -24,7 +24,9 @@ void applyTheme(bool light);
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    enum Tool { Select, Rectangle, Ellipse, Pencil, Pen, Bone, Polygon, Star, Text };
+    enum Tool { Select, Rectangle, Ellipse, Pencil, Pen, Bone, Polygon, Star, Text, Camera };
+    bool throughCamera = false;
+    void setCamera(QPointF pan, double zoom);  // keys the camera at this frame (no undo step)
     int polygonSides = 6, starPoints = 5;
     bool onion = false;
     int onionFrames = 2;
