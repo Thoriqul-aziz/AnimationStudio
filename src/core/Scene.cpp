@@ -139,6 +139,25 @@ bool Shape::insertNode(const QPointF& near, double tolerance) {
     return true;
 }
 
+Pose Shape::pose(int frame) const {
+    Pose out;
+    const auto take = [&](const Track& track, double fallback) -> std::optional<Key> {
+        if (track.empty()) return std::nullopt;
+        if (const auto it = track.find(frame); it != track.end()) return it->second;
+        return Key{valueAt(track, frame, fallback), Interp::Linear};
+    };
+    for (int i = 0; i < PropCount; ++i) out.props[i] = take(tracks[i], kDefaults[i]);
+    for (int i = 0; i < 3; ++i) out.rgb[i] = take(rgb[i], 0);
+    return out;
+}
+
+void Shape::setPose(int frame, const Pose& pose) {
+    for (int i = 0; i < PropCount; ++i)
+        if (pose.props[i]) tracks[i][frame] = *pose.props[i];
+    for (int i = 0; i < 3; ++i)
+        if (pose.rgb[i]) rgb[i][frame] = *pose.rgb[i];
+}
+
 std::set<int> Shape::keyFrames() const {
     std::set<int> frames;
     for (const auto& t : tracks) for (const auto& [f, k] : t) frames.insert(f);
@@ -266,6 +285,46 @@ bool Scene::moveCameraKeys(int from, int to) {
         if (auto node = track.extract(from)) { node.key() = to; track.insert(std::move(node)); }
     return true;
 }
+void Scene::insertFrames(int at, int count) {
+    count = std::clamp(count, 0, 100000 - frames);
+    const auto shift = [&](Track& track) {
+        Track next;
+        for (const auto& [f, k] : track) next[f >= at ? f + count : f] = k;
+        track = std::move(next);
+    };
+    for (auto& s : shapes) {
+        for (auto& track : s.tracks) shift(track);
+        for (auto& track : s.rgb) shift(track);
+    }
+    for (auto& track : cameraTracks) shift(track);
+    for (auto& a : audio)
+        if (a.start >= at) a.start += count;
+    frames += count;
+}
+
+void Scene::removeFrames(int at, int count) {
+    count = std::clamp(count, 0, std::max(0, std::min(frames - at, frames - 1)));
+    if (!count) return;
+    const auto shift = [&](Track& track) {
+        if (track.empty()) return;
+        Track next;
+        for (const auto& [f, k] : track)
+            if (f < at) next[f] = k;
+            else if (f >= at + count) next[f - count] = k;
+        // Never leave an animated property without keys: it would jump to its default.
+        if (next.empty()) next[at] = {valueAt(track, at, 0), Interp::Linear};
+        track = std::move(next);
+    };
+    for (auto& s : shapes) {
+        for (auto& track : s.tracks) shift(track);
+        for (auto& track : s.rgb) shift(track);
+    }
+    for (auto& track : cameraTracks) shift(track);
+    for (auto& a : audio)
+        if (a.start > at) a.start = std::max(at, a.start - count);
+    frames -= count;
+}
+
 QTransform Scene::world(int i, int frame) const {
     QTransform t = shapes[i].transform(frame);
     while ((i = parentIndex(i)) >= 0) t *= shapes[i].transform(frame);

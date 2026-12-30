@@ -382,6 +382,23 @@ MainWindow::MainWindow() {
     undo->setObjectName("Undo");  // their text changes with each edit
     redo->setObjectName("Redo");
     edit->addActions({undo, redo});
+    edit->addAction("Copy pose keys", QKeySequence("Ctrl+Shift+K"), this, &MainWindow::copyPose);
+    edit->addAction("Paste pose keys", QKeySequence("Ctrl+Shift+V"), this, &MainWindow::pastePose);
+    const auto retime = [this](bool insert) {
+        stop();
+        bool ok = false;
+        const int limit = insert ? 100000 - scene.frames : std::min(scene.frames - frame, scene.frames - 1);
+        if (limit < 1) return;
+        const int count = QInputDialog::getInt(this, insert ? "Insert frames" : "Delete frames",
+            QString("Number of frames at frame %1").arg(frame), 1, 1, limit, 1, &ok);
+        if (!ok) return;
+        const auto before = scene;
+        if (insert) scene.insertFrames(frame, count);
+        else scene.removeFrames(frame, count);
+        commit(before, insert ? "Insert frames" : "Delete frames");
+    };
+    edit->addAction("Insert frames…", this, [retime] { retime(true); });
+    edit->addAction("Delete frames…", this, [retime] { retime(false); });
     edit->addAction("Show or hide layer", QKeySequence("Ctrl+H"), this, &MainWindow::toggleHidden);
     edit->addAction("Lock or unlock layer", QKeySequence("Ctrl+L"), this, &MainWindow::toggleLocked);
     edit->addAction("Bring forward", QKeySequence("Ctrl+]"), this, [this] { moveLayer(1); });
@@ -807,6 +824,24 @@ void MainWindow::addText(const QString& text, QPointF at, const QString& family,
     scene.shapes.push_back(s);
     selected = int(scene.shapes.size()) - 1;
     commit(before, "Add text");
+}
+
+void MainWindow::copyPose() {
+    if (selected < 0) return;
+    poses.clear();
+    for (int i : scene.subtree(selected)) poses.push_back(scene.shapes[i].pose(frame));
+    statusBar()->showMessage(QString("Pose copied from frame %1").arg(frame), 4000);
+}
+
+void MainWindow::pastePose() {
+    if (selected < 0 || poses.empty()) return;
+    const auto all = scene.subtree(selected);
+    const bool editable = std::all_of(all.begin(), all.end(), [&](int i) { return scene.editable(i); });
+    if (all.size() != poses.size() || !editable)
+        return statusBar()->showMessage("Select an unlocked layer with the same structure as the copied one", 5000);
+    const auto before = scene;
+    for (size_t k = 0; k < all.size(); ++k) scene.shapes[all[k]].setPose(frame, poses[k]);
+    commit(before, "Paste pose");
 }
 
 void MainWindow::toggleHidden() {

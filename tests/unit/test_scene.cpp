@@ -1181,6 +1181,38 @@ private slots:
         QVERIFY(r);
         QCOMPARE(r.value().shapes.size(), size_t(1));
     }
+    void poseAndFrames() {
+        MainWindow w;
+        Shape a, b;
+        a.tracks[X] = {{0, {10, Interp::Linear}}, {10, {110, Interp::Linear}}};
+        b.tracks[Rotation] = {{5, {45, Interp::Linear}}};
+        w.scene.shapes = {a, b};
+        w.selected = w.scene.group({0, 1}, 0);
+        w.frame = 5;
+        w.copyPose();  // X is between keys: its current value is captured
+        w.frame = 20;
+        w.pastePose();
+        QCOMPARE(w.scene.shapes[0].tracks[X][20].value, 60.0);
+        QCOMPARE(w.scene.shapes[1].tracks[Rotation][20].value, 45.0);
+        w.selected = 0;  // different structure: refused
+        const int steps = w.history.count();
+        w.pastePose();
+        QCOMPARE(w.history.count(), steps);
+        w.history.setClean();
+
+        Scene sc;
+        sc.shapes = {a};
+        sc.audio = {{"x.wav", 12}};
+        sc.insertFrames(5, 4);
+        QCOMPARE(sc.frames, 52);
+        QCOMPARE(sc.shapes[0].keyFrames(), (std::set<int>{0, 14}));
+        QCOMPARE(sc.audio[0].start, 16);
+        sc.removeFrames(5, 4);
+        QCOMPARE(sc.shapes[0].keyFrames(), (std::set<int>{0, 10}));
+        QCOMPARE(sc.audio[0].start, 12);
+        sc.removeFrames(0, 11);  // every key deleted: the shape must not jump
+        QCOMPARE(sc.shapes[0].at(X, 0), 10.0);
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

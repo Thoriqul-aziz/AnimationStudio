@@ -30,6 +30,8 @@ public:
     int polygonSides = 6, starPoints = 5;
     bool onion = false;
     int onionFrames = 2;
+    void copyPose();  // selected layer and everything under it
+    void pastePose();
     void toggleHidden();
     void toggleLocked();
     void renameLayer();
@@ -101,6 +103,7 @@ private:
     QElapsedTimer clock;
     int startFrame = 0;
     std::vector<aas::Shape> clipboard;
+    std::vector<aas::Pose> poses;
     QString filePath;
     std::unique_ptr<aas::RecoveryStore> recovery;
     QTimer autosaveTimer;

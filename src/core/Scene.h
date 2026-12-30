@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -30,6 +31,12 @@ struct Node { QPointF p, in, out; };  // handles are offsets from p
 std::vector<Node> regularNodes(int points, double radius, double inner = 1);
 
 enum class Blend { Normal, Multiply, Screen, Overlay, Darken, Lighten, Add };
+
+// The values of every animated property at one frame.
+struct Pose {
+    std::array<std::optional<Key>, PropCount> props;
+    std::array<std::optional<Key>, 3> rgb;
+};
 
 struct Shape {
     std::vector<Node> nodes;  // Bezier path when not empty
@@ -69,6 +76,8 @@ struct Shape {
     double at(Prop p, int frame) const;
     QColor colorAt(int frame) const;
     std::set<int> keyFrames() const;
+    Pose pose(int frame) const;
+    void setPose(int frame, const Pose& pose);  // keys only what the pose holds
     // Retimes all keys at one frame. Refuses to overwrite keys at the target.
     bool moveKeys(int from, int to);
     QTransform transform(int frame) const;
@@ -99,7 +108,10 @@ struct Scene {
     std::array<Track, 3> cameraTracks;  // pan x, pan y (from the page centre), zoom
     QPointF cameraPan(int frame) const;
     double cameraZoom(int frame) const;
-    QTransform camera(int frame) const;  // scene coordinates to output pixels
+    QTransform camera(int frame) const;
+    // Retime everything from frame `at`: shape, color and camera keys and audio starts.
+    void insertFrames(int at, int count);
+    void removeFrames(int at, int count);  // scene coordinates to output pixels
     std::set<int> cameraKeys() const;
     bool moveCameraKeys(int from, int to);  // refuses to overwrite
     int parentIndex(int i) const;

@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.43.0
+- Copy and paste poses; insert and delete frames.
 ## 0.42.1
 - Tests name their own settings store, fixing a failure on Windows.
 ## 0.42.0
