@@ -20,6 +20,10 @@ using namespace aas;
 class TestScene : public QObject {
     Q_OBJECT
 private slots:
+    void initTestCase() {  // Windows stores no settings without these names
+        QCoreApplication::setOrganizationName("AIAnimationStudioTests");
+        QCoreApplication::setApplicationName("AIAnimationStudioTests");
+    }
     void interpolates() {
         Shape s;
         s.tracks[X] = {{0, {0, Interp::Linear}}, {10, {100, Interp::Linear}}};

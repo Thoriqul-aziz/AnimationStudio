@@ -51,6 +51,10 @@ static void writeWav(const QString& path) {
 class TestDialogs : public QObject {
     Q_OBJECT
 private slots:
+    void initTestCase() {  // Windows stores no settings without these names
+        QCoreApplication::setOrganizationName("AIAnimationStudioTests");
+        QCoreApplication::setApplicationName("AIAnimationStudioTests");
+    }
     void sceneSettingsAndPreferences() {
         MainWindow w;
         onDialog([](QDialog* d) { d->findChildren<QSpinBox*>()[0]->setValue(640); d->accept(); });
