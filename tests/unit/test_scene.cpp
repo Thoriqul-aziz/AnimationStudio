@@ -1296,6 +1296,48 @@ private slots:
         QVERIFY(recent[0].endsWith("5.animproj") && recent[1].endsWith("9.animproj"));
         QSettings().remove("recent");
     }
+    void playbackCacheAndSpeed() {
+        MainWindow w;
+        w.show();
+        auto* c = static_cast<Canvas*>(w.centralWidget());
+        Shape s;
+        s.size = {400, 400};
+        s.tracks[X] = {{0, {640, Interp::Linear}}};
+        s.tracks[Y] = {{0, {360, Interp::Linear}}};
+        w.scene.shapes = {s};
+        w.scene.frames = 6;
+        w.refresh();
+        for (auto* button : w.findChildren<QPushButton*>())
+            if (button->text() == "Play / Stop") button->click();
+        QTRY_VERIFY(c->cachedFrames() >= 3);
+        w.stop();
+        const auto before = w.scene;
+        w.scene.shapes[0].color = Qt::red;
+        w.commit(before, "Color");
+        QCOMPARE(c->cachedFrames(), 0);  // an edit discards old pictures
+        w.history.setClean();
+
+        // Timing report (not a pass/fail check): 10 shapes on a 1920x1080 page.
+        Scene sc;
+        sc.width = 1920;
+        sc.height = 1080;
+        for (int i = 0; i < 10; ++i) {
+            s.tracks[X] = {{0, {200.0 + 150 * i, Interp::Linear}}};
+            sc.shapes.push_back(s);
+        }
+        QImage image(sc.width, sc.height, QImage::Format_ARGB32_Premultiplied);
+        const auto time = [&] {
+            QElapsedTimer timer;
+            timer.start();
+            QPainter p(&image);
+            paint(p, sc, 0);
+            p.end();
+            return timer.elapsed();
+        };
+        const auto plain = time();
+        for (auto& shape : sc.shapes) shape.tracks[Glow] = {{0, {1, Interp::Linear}}};
+        qInfo("RENDER plain=%lld ms glow=%lld ms", plain, time());
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

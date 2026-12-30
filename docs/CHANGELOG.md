@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.47.0
+- Playback reuses rendered frames; status bar shows the achieved frame rate.
 ## 0.46.0
 - Recent files; find and relink missing assets.
 ## 0.45.0

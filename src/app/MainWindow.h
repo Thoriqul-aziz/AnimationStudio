@@ -104,6 +104,8 @@ private:
     QTimer timer;
     QElapsedTimer clock;
     int startFrame = 0;
+    int shownFrames = 0;  // frame changes in the current second
+    QElapsedTimer rateClock;
     std::vector<aas::Shape> clipboard;
     std::vector<aas::Pose> poses;
     QString filePath;

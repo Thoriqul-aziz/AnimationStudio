@@ -9,6 +9,8 @@
 class Canvas : public QWidget {
 public:
     explicit Canvas(MainWindow& w) : win(w) { setMinimumSize(400, 225); setFocusPolicy(Qt::StrongFocus); }
+    void clearCache() { cache.clear(); }
+    int cachedFrames() const { return int(cache.size()); }
     void cancelPen() { draft = {}; penDown = false; update(); }
     void finishPen(bool closed) {
         if (draft.nodes.size() < 2) return cancelPen();
@@ -40,6 +42,13 @@ protected:
         p.setTransform(view());
         const QTransform toScreen = p.transform();
         const QRectF page(0, 0, win.scene.width, win.scene.height);
+        const bool camera = win.throughCamera;
+        const bool reuse = win.playing() && (camera || win.scene.camera(win.frame).isIdentity());
+        if (reuse) {
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            p.drawImage(0, 0, rendered(camera));
+            return;
+        }
         if (win.throughCamera) {  // exactly what will be rendered
             p.fillRect(page, Qt::white);
             p.setClipRect(page);
@@ -316,6 +325,21 @@ protected:
         update();
     }
 private:
+    // Frames are kept up to about 512 MB; beyond that they are rendered each time.
+    QImage rendered(bool camera) {
+        if (camera != cacheCamera) { cache.clear(); cacheCamera = camera; }
+        if (const auto found = cache.find(win.frame); found != cache.end()) return found->second;
+        QImage image(win.scene.width, win.scene.height, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter p(&image);
+        if (camera) p.setTransform(win.scene.camera(win.frame));
+        aas::paint(p, win.scene, win.frame);
+        p.end();
+        if ((cache.size() + 1) * image.sizeInBytes() <= 512 * 1024 * 1024) cache.emplace(win.frame, image);
+        return image;
+    }
+    std::map<int, QImage> cache;
+    bool cacheCamera = false;
     // Earlier frames in red and later ones in green, fainter the further away.
     void drawOnionSkin(QPainter& p) const {
         for (int step = win.onionFrames; step >= 1; --step)

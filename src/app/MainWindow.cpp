@@ -615,6 +615,7 @@ MainWindow::MainWindow() {
     menuBar()->addMenu("&Help")->addAction("&About", this, [this] {
         QMessageBox::about(this, "About", "AI Animation Studio " + QApplication::applicationVersion());
     });
+    connect(&history, &QUndoStack::indexChanged, this, [this] { canvas->clearCache(); });
     connect(&history, &QUndoStack::cleanChanged, this, [this](bool clean) { setWindowModified(!clean); });
     setWindowTitle("AI Animation Studio[*]");
     recovery = std::make_unique<aas::RecoveryStore>(
@@ -709,6 +710,7 @@ std::vector<aas::Scene> MainWindow::project() const {
 
 void MainWindow::setProject(std::vector<aas::Scene> next, int index) {
     stop();
+    canvas->clearCache();
     canvas->cancelPen();
     shots = std::move(next);
     current = index;
@@ -723,7 +725,10 @@ void MainWindow::changeScenes(std::vector<aas::Scene> next, int index, const QSt
 }
 
 void MainWindow::startPlayback(int from) {
+    canvas->clearCache();  // anything may have changed since the last run
     startFrame = from;
+    shownFrames = 0;
+    rateClock.start();
     clock.start();
     for (auto& v : voices) {
         v.player->stop();
@@ -800,8 +805,15 @@ void MainWindow::tick() {
     if (next >= scene.frames) {  // loop, restarting the sound with the picture
         startPlayback(0);
         frame = 0;
-    } else
+    } else {
+        if (next != frame) ++shownFrames;
         frame = next;
+    }
+    if (rateClock.elapsed() >= 1000) {
+        statusBar()->showMessage(QString("Playing: %1 of %2 frames per second")
+            .arg(qRound(shownFrames * 1000.0 / rateClock.restart())).arg(scene.fps), 1500);
+        shownFrames = 0;
+    }
     refresh();
 }
 

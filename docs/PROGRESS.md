@@ -57,6 +57,8 @@ Shortcut editor (0.40.0): loading and default clashes tested on Linux; window no
 
 Plugins (0.41.0): loading, running and validation tested on Linux; menu and approval window not tested.
 
+Playback cache and frame-rate readout (0.47.0): cache tested on Linux; speed on Windows not measured.
+
 ## Windows check (reported by the project owner, 0.33.0)
 Verified: build, installer, launch, animate, save/reopen, audio playback, MP4 export.
 Not yet reported: AI features and key storage, and everything not listed here.
