@@ -49,7 +49,9 @@ double Shape::at(Prop p, int frame) const {
     const double v = valueAt(tracks[p], frame, kDefaults[p]);
     if (p == Rotation) return limit(v);
     if (p == Blur) return std::clamp(v, 0.0, 100.0);
-    if (p == Shadow) return std::clamp(v, 0.0, 1.0);
+    if (p == Shadow || p == Glow) return std::clamp(v, 0.0, 1.0);
+    if (p == Brightness || p == Contrast || p == Saturation) return std::clamp(v, -1.0, 1.0);
+    if (p == Hue) return std::clamp(v, -180.0, 180.0);
     return p == Scale || p == Opacity ? std::max(v, 0.0) : v;  // handles may overshoot
 }
 
@@ -502,6 +504,33 @@ void blur(QImage& image, int radius) {
     }
 }
 
+// Brightness, contrast and saturation run from -1 to 1; hue is in degrees.
+void correct(QImage& image, double brightness, double contrast, double saturation, double hue) {
+    const double a = hue * M_PI / 180, c = std::cos(a), s = std::sin(a);
+    const double m[3][3]{
+        {0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928},
+        {0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.140, 0.072 - c * 0.072 - s * 0.283},
+        {0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072}};
+    for (int y = 0; y < image.height(); ++y) {
+        auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+        for (int x = 0; x < image.width(); ++x) {
+            const int alpha = qAlpha(line[x]);
+            if (!alpha) continue;
+            const QRgb plain = qUnpremultiply(line[x]);
+            const double in[3]{qRed(plain) / 255.0, qGreen(plain) / 255.0, qBlue(plain) / 255.0};
+            double out[3];
+            for (int i = 0; i < 3; ++i) out[i] = m[i][0] * in[0] + m[i][1] * in[1] + m[i][2] * in[2];
+            const double grey = 0.213 * out[0] + 0.715 * out[1] + 0.072 * out[2];
+            for (double& v : out) {
+                v = grey + (v - grey) * (1 + saturation);
+                v = (v - 0.5) * (1 + contrast) + 0.5 + brightness;
+                v = std::clamp(v, 0.0, 1.0);
+            }
+            line[x] = qPremultiply(qRgba(qRound(out[0] * 255), qRound(out[1] * 255), qRound(out[2] * 255), alpha));
+        }
+    }
+}
+
 void drawShape(QPainter& p, const Shape& s, int frame, const QPainterPath& path) {
     if (!s.image.isEmpty()) {
         p.setRenderHint(QPainter::SmoothPixmapTransform);
@@ -544,7 +573,10 @@ void paint(QPainter& p, const Scene& scene, int frame) {
             QPainter::CompositionMode_Multiply, QPainter::CompositionMode_Screen, QPainter::CompositionMode_Overlay,
             QPainter::CompositionMode_Darken, QPainter::CompositionMode_Lighten, QPainter::CompositionMode_Plus};
         p.setCompositionMode(modes[int(s.blend)]);
-        if (soft <= 0 && shadow <= 0) {
+        const double glow = s.at(Glow, frame), bright = s.at(Brightness, frame),
+            contrast = s.at(Contrast, frame), saturation = s.at(Saturation, frame), hue = s.at(Hue, frame);
+        const bool recolor = bright != 0 || contrast != 0 || saturation != 0 || hue != 0;
+        if (soft <= 0 && shadow <= 0 && glow <= 0 && !recolor) {
             p.setTransform(world, true);
             drawShape(p, s, frame, shape);
         } else {  // filtered shapes go through an offscreen image at scene resolution
@@ -561,6 +593,20 @@ void paint(QPainter& p, const Scene& scene, int frame) {
                 lp.setTransform(world * QTransform::fromTranslate(-area.x(), -area.y()));
                 drawShape(lp, s, frame, shape);
                 lp.end();
+                if (recolor) correct(layer, bright, contrast, saturation, hue);
+                if (glow > 0) {  // a soft halo in the shape's own color
+                    QImage halo = layer;
+                    QPainter hp(&halo);
+                    hp.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                    hp.fillRect(halo.rect(), s.colorAt(frame));
+                    hp.end();
+                    blur(halo, 6);
+                    const double opacity = p.opacity();
+                    p.setOpacity(opacity * glow);
+                    p.drawImage(area.topLeft(), halo);
+                    p.drawImage(area.topLeft(), halo);  // twice for a visible halo
+                    p.setOpacity(opacity);
+                }
                 if (shadow > 0) {
                     QImage dark = layer;
                     QPainter dp(&dark);
@@ -712,7 +758,7 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
-    const auto data = QJsonDocument(QJsonObject{{"version", 21}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 22}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -725,7 +771,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 21) return Out::fail("Not a supported project");
+    if (version < 1 || version > 22) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");

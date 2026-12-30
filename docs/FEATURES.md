@@ -9,7 +9,7 @@ Status: **Verified** = you reported it working on Windows (0.33.0, or checklist 
 | Animation | keyframe and play a shape, save/reopen | easing, curves, timeline, onion skin, pose copy, insert/delete frames | playback range, preview quality |
 | Drawing | basic shapes | pencil, pen, polygon, star, text, gradients, SVG (subset) | fill/eraser/spline tools, join/split paths, tablet pressure, palettes, grid, guides |
 | Layers | | groups, masks, hide/lock, order, blend, images | camera/filter/reference layers, nested compositions |
-| Effects | | blur, shadow | motion blur, glow, colour correction, distortion, noise |
+| Effects | | blur, shadow, glow, colour correction | motion blur, levels, curves, distortion, noise |
 | Rigging | | bones, FK, two-bone IK, limits, path skinning | longer IK chains, weight/mesh editing, facial controls, rig templates |
 | Camera | | pan and zoom keys, preview, export (tested) | camera rotation, camera curves |
 | Scenes, storyboard | | multiple scenes, script panels, illustrations | sketches, transitions, notes, episodes |

@@ -10,7 +10,8 @@
 
 namespace aas::plugins {
 namespace {
-const QStringList kProps{"x", "y", "rotation", "scale", "opacity", "blur", "shadow"};
+const QStringList kProps{"x", "y", "rotation", "scale", "opacity", "blur", "shadow",
+                         "glow", "brightness", "contrast", "saturation", "hue"};
 constexpr qsizetype kMaxOutput = 5 * 1024 * 1024;
 
 QByteArray fingerprintOf(const QString& folder) {

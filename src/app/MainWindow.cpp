@@ -195,12 +195,15 @@ MainWindow::MainWindow() {
 
     auto* props = new QWidget;
     auto* form = new QFormLayout(props);
-    const char* names[] = {"X", "Y", "Rotation", "Scale", "Opacity", "Blur", "Shadow"};
+    const char* names[] = {"X", "Y", "Rotation", "Scale", "Opacity", "Blur", "Shadow", "Glow", "Brightness", "Contrast", "Saturation", "Hue"};
     for (int i = 0; i < aas::PropCount; ++i) {
         auto* f = fields[i] = new QDoubleSpinBox;
-        f->setRange(i >= aas::Scale ? 0 : -100000,
-                    i == aas::Opacity || i == aas::Shadow ? 1 : i == aas::Blur ? 100 : 100000);
-        f->setSingleStep(i == aas::Scale || i == aas::Opacity || i == aas::Shadow ? 0.1 : 1);
+        // Minimum, maximum and step for each property, in enum order.
+        constexpr double limits[aas::PropCount][3]{{-100000, 100000, 1}, {-100000, 100000, 1},
+            {-100000, 100000, 1}, {0, 100000, 0.1}, {0, 1, 0.1}, {0, 100, 1}, {0, 1, 0.1}, {0, 1, 0.1},
+            {-1, 1, 0.1}, {-1, 1, 0.1}, {-1, 1, 0.1}, {-180, 180, 10}};
+        f->setRange(limits[i][0], limits[i][1]);
+        f->setSingleStep(limits[i][2]);
         f->setKeyboardTracking(false);
         form->addRow(names[i], f);
         connect(f, &QDoubleSpinBox::valueChanged, this, [this, i](double v) {
@@ -258,7 +261,10 @@ MainWindow::MainWindow() {
         for (auto& t : scene.shapes[selected].rgb) n += t.erase(frame);
         if (n) commit(before, "Remove keys");
     });
-    dock("Properties", Qt::RightDockWidgetArea, props);
+    auto* propsScroll = new QScrollArea;  // the list is taller than small screens
+    propsScroll->setWidgetResizable(true);
+    propsScroll->setWidget(props);
+    dock("Properties", Qt::RightDockWidgetArea, propsScroll);
 
     auto* line = new QWidget;
     auto* column = new QVBoxLayout(line);
@@ -281,7 +287,7 @@ MainWindow::MainWindow() {
     auto* graph = new QWidget;
     auto* graphLayout = new QVBoxLayout(graph);
     auto* which = new QComboBox;
-    which->addItems({"X", "Y", "Rotation", "Scale", "Opacity", "Blur", "Shadow"});
+    which->addItems({"X", "Y", "Rotation", "Scale", "Opacity", "Blur", "Shadow", "Glow", "Brightness", "Contrast", "Saturation", "Hue"});
     curve = new CurveEditor(*this);
     graphLayout->addWidget(which);
     graphLayout->addWidget(curve, 1);

@@ -20,6 +20,8 @@ Drag the blue diamonds in the timeline to retime. Reset or remove keys from the 
 Ctrl+Shift+K copies the pose of the selected layer and everything under it; Ctrl+Shift+V keys it at another frame.
 Edit > Insert frames and Delete frames retime keys, camera and audio from the current frame.
 
+Properties also holds Blur, Shadow, Glow, Brightness, Contrast, Saturation and Hue; all can be keyframed.
+
 ## Organise
 Ctrl+] and Ctrl+[ move a layer forward or back. Edit > Blend mode changes how a shape mixes with what is below.
 Ctrl+H hides a layer, Ctrl+L locks it, F2 renames it. Ctrl+Shift+O shows onion skin (red before, green after).

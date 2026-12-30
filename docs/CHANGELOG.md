@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.45.0
+- Glow and color correction; project format version 22.
 ## 0.44.0
 - WebM, ProRes MOV and GIF export; transparent backgrounds.
 ## 0.43.0

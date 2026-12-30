@@ -137,7 +137,9 @@ private slots:
         s.tracks[X] = {{0, {0, Interp::Linear}}, {10, {100, Interp::Linear}}};
         w.scene.shapes.push_back(s);
         w.refresh();
-        auto* v = static_cast<TrackView*>(w.findChild<QScrollArea*>()->widget());
+        TrackView* v = nullptr;  // by type: the window has more than one scroll area
+        for (auto* child : w.findChildren<QWidget*>())
+            if (auto* found = dynamic_cast<TrackView*>(child)) v = found;
         QVERIFY(v);
         const auto drag = [&](int a, int b) {
             const QPoint p(v->xOf(a), 10), q(v->xOf(b), 10);
@@ -1233,6 +1235,40 @@ private slots:
             QCOMPARE(QImage(first).pixelColor(1, 1).alpha(), 0);
         }
         QVERIFY(!encodeVideo(sc, ffmpeg, dir.filePath("v.avi")));
+    }
+    void glowAndColorCorrection() {
+        Scene sc;
+        sc.width = sc.height = 100;
+        Shape s;
+        s.size = {40, 40};
+        s.color = Qt::red;
+        s.tracks[X] = s.tracks[Y] = {{0, {50, Interp::Linear}}};
+        sc.shapes = {s};
+        const auto pixel = [&](int x) {
+            QImage image(100, 100, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QPainter p(&image);
+            paint(p, sc, 0);
+            p.end();
+            return image.pixelColor(x, 50);
+        };
+        const auto only = [&](Prop prop, double value) {
+            sc.shapes[0].tracks[prop] = {{0, {value, Interp::Linear}}};
+            const QColor out = pixel(50);
+            sc.shapes[0].tracks[prop].clear();
+            return out;
+        };
+        const QColor grey = only(Saturation, -1);
+        QVERIFY(grey.red() == grey.green() && grey.green() == grey.blue());
+        QCOMPARE(only(Brightness, 1), QColor(Qt::white));
+        const QColor turned = only(Hue, 120);
+        QVERIFY(turned.green() > turned.red() + 50);
+        QCOMPARE(pixel(74), QColor(Qt::white));
+        sc.shapes[0].tracks[Glow] = {{0, {1, Interp::Linear}}};
+        QVERIFY(pixel(74).green() < 240);  // halo outside the edge
+        QTemporaryDir dir;
+        QVERIFY(save(sc, dir.filePath("e.animproj")));
+        QCOMPARE(load(dir.filePath("e.animproj")).value().shapes[0].at(Glow, 0), 1.0);
     }
     void rejectsBadFile() {
         QTemporaryFile f;

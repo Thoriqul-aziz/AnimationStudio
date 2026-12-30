@@ -11,7 +11,7 @@ The app writes to stdin: `{"apiVersion":1,"command":id,"scene":{width,height,fps
 `{"changes":[...]}`.
 
 - `{"op":"addShape","type":"rectangle"|"ellipse","name","x","y","w","h","color"}`
-- `{"op":"setKeys","shape":index,"property":"x|y|rotation|scale|opacity|blur|shadow","keys":[[frame,value]]}`
+- `{"op":"setKeys","shape":index,"property":"x|y|rotation|scale|opacity|blur|shadow|glow|brightness|contrast|saturation|hue","keys":[[frame,value]]}`
 
 Limits: 30 seconds, 5 MB output, 1000 changes. One invalid change rejects all of them.
 Permissions limit what the app sends and accepts. They do not sandbox the program.

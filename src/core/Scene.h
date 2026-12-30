@@ -14,8 +14,8 @@
 
 namespace aas {
 enum class Interp { Constant, Linear, EaseIn, EaseOut, EaseInOut, Bezier };
-enum Prop { X, Y, Rotation, Scale, Opacity, Blur, Shadow, PropCount };  // Blur: pixels; Shadow: strength
-inline constexpr std::array<double, PropCount> kDefaults{0, 0, 0, 1, 1, 0, 0};
+enum Prop { X, Y, Rotation, Scale, Opacity, Blur, Shadow, Glow, Brightness, Contrast, Saturation, Hue, PropCount };  // Blur: pixels; Shadow: strength
+inline constexpr std::array<double, PropCount> kDefaults{0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0};
 
 using Handles = std::array<double, 4>;  // x1, y1, x2, y2; x stays in 0..1
 struct Key {
