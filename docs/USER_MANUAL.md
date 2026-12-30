@@ -24,6 +24,11 @@ Properties also holds Blur, Shadow, Glow, Brightness, Contrast, Saturation and H
 
 If playback stutters, choose View > Preview quality > Half or Quarter. Exports stay full quality.
 
+## Grid, fill and eraser
+View menu: Grid, Snap to grid and guides, Grid spacing, and guides. Drag a guide with Select; drag it off the page to remove it.
+Fill: choose the tool, pick a color, click shapes. Eraser: erases the selected (or clicked) shape without destroying it;
+Edit > Restore erased parts brings it back. Erasing is not included in SVG export and does not work on bent shapes.
+
 ## Organise
 Ctrl+] and Ctrl+[ move a layer forward or back. Edit > Blend mode changes how a shape mixes with what is below.
 Ctrl+H hides a layer, Ctrl+L locks it, F2 renames it. Ctrl+Shift+O shows onion skin (red before, green after).

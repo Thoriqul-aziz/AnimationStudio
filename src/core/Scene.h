@@ -39,6 +39,9 @@ struct Pose {
     std::array<std::optional<Key>, 3> rgb;
 };
 
+// One eraser stroke in the shape's own coordinates.
+struct Erasure { double radius; QPolygonF points; };
+
 struct Shape {
     std::vector<Node> nodes;  // Bezier path when not empty
     bool closed = false;
@@ -54,6 +57,7 @@ struct Shape {
     bool filled() const { return stroke.isEmpty() && (nodes.empty() || closed); }
     bool hidden = false, locked = false;  // both also apply to everything inside
     Blend blend = Blend::Normal;  // per shape; groups do not pass it on
+    std::vector<Erasure> erased;  // non-destructive; can be restored
     bool mask = false;  // inside a group: clips the other members, not drawn
     QPainterPath outline() const;  // any shape kind, local coordinates
     QPainterPath path() const;
@@ -106,6 +110,7 @@ struct Scene {
     std::vector<Shape> shapes;  // bottom to top
     QString name;
     std::vector<AudioTrack> audio;
+    std::vector<double> verticalGuides, horizontalGuides;  // editing aids, never rendered
     std::array<Track, 3> cameraTracks;  // pan x, pan y (from the page centre), zoom
     QPointF cameraPan(int frame) const;
     double cameraZoom(int frame) const;

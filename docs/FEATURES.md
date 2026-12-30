@@ -7,7 +7,7 @@ Status: **Verified** = you reported it working on Windows (0.33.0, or checklist 
 |---|---|---|---|
 | Foundation | build, installer, launch | icon and file association (implemented) | |
 | Animation | keyframe and play a shape, save/reopen | easing, curves, timeline, onion skin, pose copy, insert/delete frames | playback range, preview quality |
-| Drawing | basic shapes | pencil, pen, polygon, star, text, gradients, SVG (subset) | fill/eraser/spline tools, join/split paths, tablet pressure, palettes, grid, guides |
+| Drawing | basic shapes | pencil, pen, polygon, star, text, gradients, SVG (subset), grid, snapping, guides, fill, eraser (tested on Linux) | spline tool, join/split paths, tablet pressure, palettes |
 | Layers | | groups, masks, hide/lock, order, blend, images | camera/filter/reference layers, nested compositions |
 | Effects | | blur, shadow, glow, colour correction | motion blur, levels, curves, distortion, noise |
 | Rigging | | bones, FK, two-bone IK, limits, path skinning | longer IK chains, weight/mesh editing, facial controls, rig templates |

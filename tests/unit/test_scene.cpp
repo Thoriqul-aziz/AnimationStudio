@@ -1372,6 +1372,55 @@ private slots:
                      qPrintable(QString("at %1: %2 vs %3").arg(at.x()).arg(a.name(), b.name())));
         }
     }
+    void gridGuidesFillEraser() {
+        MainWindow w;
+        w.show();
+        auto* c = static_cast<Canvas*>(w.centralWidget());
+        const auto drag = [&](QPointF a, QPointF b) {
+            const QPoint p = c->view().map(a).toPoint(), q = c->view().map(b).toPoint();
+            QTest::mousePress(c, Qt::LeftButton, {}, p);
+            QMouseEvent move(QEvent::MouseMove, q, c->mapToGlobal(q), Qt::NoButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(c, &move);
+            QTest::mouseRelease(c, Qt::LeftButton, {}, q);
+        };
+        w.snapping = true;
+        w.gridSpacing = 100;
+        w.tool = MainWindow::Rectangle;
+        drag({112, 88}, {492, 409});
+        QCOMPARE(w.scene.shapes[0].size, QSizeF(400, 300));  // snapped to 100..500, 100..400
+        w.tool = MainWindow::Fill;
+        w.fillColor = Qt::green;
+        drag({300, 200}, {300, 200});
+        QCOMPARE(w.scene.shapes[0].color, QColor(Qt::green));
+        const auto pixel = [&] {
+            QImage image(1280, 720, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QPainter p(&image);
+            paint(p, w.scene, 0);
+            p.end();
+            return image.pixelColor(300, 250);
+        };
+        w.tool = MainWindow::Eraser;
+        w.eraserSize = 60;
+        drag({150, 250}, {450, 250});
+        QCOMPARE(pixel(), QColor(Qt::white));
+        QTemporaryDir dir;
+        w.addGuide(true, 640);
+        QVERIFY(save(w.scene, dir.filePath("g.animproj")));
+        const auto r = load(dir.filePath("g.animproj"));
+        QVERIFY(r);
+        QCOMPARE(r.value().shapes[0].erased.size(), size_t(1));
+        QCOMPARE(r.value().verticalGuides, std::vector<double>{640});
+        w.history.undo();  // guide
+        w.history.undo();  // eraser
+        QCOMPARE(pixel(), QColor(Qt::green));
+        w.history.redo();
+        w.history.redo();
+        w.tool = MainWindow::Select;
+        drag({640, 600}, {1400, 600});  // drag the guide off the page
+        QVERIFY(w.scene.verticalGuides.empty());
+        w.history.setClean();
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

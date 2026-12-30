@@ -24,7 +24,12 @@ void applyTheme(bool light);
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    enum Tool { Select, Rectangle, Ellipse, Pencil, Pen, Bone, Polygon, Star, Text, Camera };
+    enum Tool { Select, Rectangle, Ellipse, Pencil, Pen, Bone, Polygon, Star, Text, Camera, Fill, Eraser };
+    QColor fillColor{90, 160, 230};
+    int eraserSize = 30, gridSpacing = 50;
+    bool showGrid = false, snapping = false;
+    void fill(int shape);
+    void addGuide(bool vertical, double position);
     bool throughCamera = false;
     void setCamera(QPointF pan, double zoom);  // keys the camera at this frame (no undo step)
     int polygonSides = 6, starPoints = 5;

@@ -65,6 +65,7 @@ protected:
         p.setClipPath(paper);
         if (win.onion && !win.playing()) drawOnionSkin(p);
         aas::paint(p, win.scene, win.frame);
+        drawGuides(p, page);
         if (win.selected >= 0) {
             const auto& s = win.scene.shapes[win.selected];
             p.setOpacity(1);
@@ -144,6 +145,25 @@ protected:
             dragging = true;
             return;
         }
+        if (win.tool == MainWindow::Select && grabGuide(e->position())) return;
+        if (win.tool == MainWindow::Fill) return win.fill(shapeAt(start));
+        if (win.tool == MainWindow::Eraser) {
+            int target = win.selected >= 0 ? win.selected : shapeAt(start);
+            if (target < 0 || !win.scene.editable(target) || win.scene.skinned(target)) return;
+            const auto& s = win.scene.shapes[target];
+            if (s.group || s.bone) return;
+            win.selected = target;
+            const QTransform world = win.scene.world(target, win.frame);
+            const double scale = std::sqrt(std::abs(world.determinant()));
+            if (scale <= 0) return;
+            const QPointF local = world.inverted().map(start);
+            win.scene.shapes[target].erased.push_back({win.eraserSize / 2.0 / scale, {local, local + QPointF(0.01, 0)}});
+            dragging = true;
+            boneMode = 0;
+            editNode = -1;
+            return win.refresh();
+        }
+        if (snapsTool()) start = snap(start);
         if (win.tool == MainWindow::Pen) {
             if (draft.nodes.size() > 2
                 && QLineF(view().map(draft.nodes[0].p), e->position()).length() < 8) return finishPen(true);
@@ -239,6 +259,19 @@ protected:
             moved = true;
             return;
         }
+        if (guide >= 0) {
+            auto& guides = guideVertical ? win.scene.verticalGuides : win.scene.horizontalGuides;
+            const QPointF at = view().inverted().map(e->position());
+            guides[guide] = std::round(guideVertical ? at.x() : at.y());
+            return update();
+        }
+        if (dragging && win.tool == MainWindow::Eraser && win.selected >= 0) {
+            auto& s = win.scene.shapes[win.selected];
+            if (s.erased.empty()) return;
+            s.erased.back().points << toLocal(e->position());
+            moved = true;
+            return win.refresh();
+        }
         if (!dragging || win.selected < 0) return;
         if (editNode >= 0 && path()) {
             auto& n = path()->nodes[editNode];
@@ -253,7 +286,8 @@ protected:
             moved = true;
             return win.refresh();
         }
-        const QPointF now = view().inverted().map(e->position());
+        QPointF now = view().inverted().map(e->position());
+        if (snapsTool()) now = snap(now);
         auto& s = win.scene.shapes[win.selected];
         if (boneMode) {
             const int up = win.scene.parentIndex(win.selected);
@@ -275,6 +309,7 @@ protected:
         const int up = win.scene.parentIndex(win.selected);
         const QTransform inv = up < 0 ? QTransform() : win.scene.world(up, win.frame).inverted();
         QPointF centre = origin + inv.map(now) - inv.map(start);
+        if (win.tool == MainWindow::Select && up < 0) centre = snap(centre);
         if (win.tool == MainWindow::Polygon || win.tool == MainWindow::Star) {
             const double radius = QLineF(start, now).length();
             const bool star = win.tool == MainWindow::Star;
@@ -300,6 +335,17 @@ protected:
     }
     void mouseReleaseEvent(QMouseEvent* e) override {
         penDown = false;
+        if (guide >= 0 && e->button() == Qt::LeftButton) {  // dragged off the page: removed
+            auto& guides = guideVertical ? win.scene.verticalGuides : win.scene.horizontalGuides;
+            const double limit = guideVertical ? win.scene.width : win.scene.height;
+            if (guides[guide] < 0 || guides[guide] > limit) guides.erase(guides.begin() + guide);
+            guide = -1;
+            return win.commit(before, "Move guide");
+        }
+        if (dragging && win.tool == MainWindow::Eraser && e->button() == Qt::LeftButton) {
+            dragging = moved = false;
+            return win.commit(before, "Erase");
+        }
         if (e->button() != Qt::LeftButton || !dragging) return;
         dragging = false;
         if (win.tool == MainWindow::Camera) {
@@ -325,6 +371,57 @@ protected:
         update();
     }
 private:
+    int shapeAt(QPointF at) const {  // topmost editable shape, or -1
+        for (int i = int(win.scene.shapes.size()) - 1; i >= 0; --i) {
+            const auto& s = win.scene.shapes[i];
+            if (s.group || s.bone || !win.scene.editable(i)) continue;
+            const bool inside = win.scene.skinned(i) ? win.scene.bounds(i, win.frame).contains(at)
+                : s.localRect().contains(win.scene.world(i, win.frame).inverted().map(at));
+            if (inside) return i;
+        }
+        return -1;
+    }
+    bool snapsTool() const {
+        using W = MainWindow;
+        return win.tool == W::Rectangle || win.tool == W::Ellipse || win.tool == W::Polygon
+            || win.tool == W::Star || win.tool == W::Pen || win.tool == W::Bone;
+    }
+    // Guides win over the grid; both only when snapping is on.
+    QPointF snap(QPointF at) const {
+        if (!win.snapping) return at;
+        const double reach = 8 / view().m11();
+        const auto axis = [&](double v, const std::vector<double>& guides) {
+            for (double g : guides) if (std::abs(g - v) <= reach) return g;
+            return std::round(v / win.gridSpacing) * win.gridSpacing;
+        };
+        return {axis(at.x(), win.scene.verticalGuides), axis(at.y(), win.scene.horizontalGuides)};
+    }
+    bool grabGuide(QPointF screen) {
+        for (const bool vertical : {true, false}) {
+            const auto& guides = vertical ? win.scene.verticalGuides : win.scene.horizontalGuides;
+            for (int i = 0; i < int(guides.size()); ++i) {
+                const QPointF at = view().map(QPointF(guides[i], guides[i]));
+                if (std::abs(vertical ? at.x() - screen.x() : at.y() - screen.y()) > 4) continue;
+                guide = i;
+                guideVertical = vertical;
+                return true;
+            }
+        }
+        return false;
+    }
+    void drawGuides(QPainter& p, const QRectF& page) const {
+        if (win.playing()) return;
+        if (win.showGrid && win.gridSpacing * view().m11() >= 4) {
+            p.setPen(QPen(QColor(120, 120, 140, 70), 0));
+            for (int x = win.gridSpacing; x < page.width(); x += win.gridSpacing) p.drawLine(QLineF(x, 0, x, page.height()));
+            for (int y = win.gridSpacing; y < page.height(); y += win.gridSpacing) p.drawLine(QLineF(0, y, page.width(), y));
+        }
+        p.setPen(QPen(QColor(0, 180, 200), 0));
+        for (double x : win.scene.verticalGuides) p.drawLine(QLineF(x, 0, x, page.height()));
+        for (double y : win.scene.horizontalGuides) p.drawLine(QLineF(0, y, page.width(), y));
+    }
+    int guide = -1;
+    bool guideVertical = false;
     // Frames are kept up to about 512 MB; beyond that they are rendered each time.
     QImage rendered(bool camera) {
         if (camera != cacheCamera) { cache.clear(); cacheCamera = camera; }

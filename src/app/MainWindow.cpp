@@ -553,6 +553,12 @@ MainWindow::MainWindow() {
         scene.shapes[selected].color2 = QColor();
         commit(before, "Remove gradient");
     });
+    edit->addAction("Restore erased parts", this, [this] {
+        if (selected < 0 || scene.shapes[selected].erased.empty() || !scene.editable(selected)) return;
+        const auto before = scene;
+        scene.shapes[selected].erased.clear();
+        commit(before, "Restore erased");
+    });
     edit->addAction("Fill color…", this, [this] {
         if (selected < 0) return;
         const auto c = QColorDialog::getColor(scene.shapes[selected].colorAt(frame), this);
@@ -569,13 +575,19 @@ MainWindow::MainWindow() {
     auto* bar = addToolBar("Tools");
     bar->setObjectName("Tools");
     auto* group = new QActionGroup(this);
-    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil", "Pen", "Bone", "Polygon", "Star", "Text", "Camera"};
-    for (int i = 0; i < 10; ++i) {
+    const char* tools[] = {"Select", "Rectangle", "Ellipse", "Pencil", "Pen", "Bone", "Polygon", "Star", "Text", "Camera", "Fill", "Eraser"};
+    for (int i = 0; i < 12; ++i) {
         auto* a = group->addAction(bar->addAction(tools[i], this, [this, i] {
             canvas->finishPen(false);
             tool = Tool(i);
             bool ok = false;
-            if (tool == Polygon || tool == Star) {
+            if (tool == Fill) {
+                const auto chosen = QColorDialog::getColor(fillColor, this, "Fill color");
+                if (chosen.isValid()) fillColor = chosen;
+            } else if (tool == Eraser) {
+                const int chosen = QInputDialog::getInt(this, "Eraser", "Size (pixels)", eraserSize, 1, 1000, 1, &ok);
+                if (ok) eraserSize = chosen;
+            } else if (tool == Polygon || tool == Star) {
                 int& count = tool == Star ? starPoints : polygonSides;
                 const int chosen = QInputDialog::getInt(this, "Shape", tool == Star ? "Star points" : "Sides",
                                                         count, 3, 50, 1, &ok);
@@ -621,6 +633,33 @@ MainWindow::MainWindow() {
             canvas->update();
         });
     }
+    gridSpacing = std::clamp(QSettings().value("gridSpacing", 50).toInt(), 5, 1000);
+    const auto toggle = [&](const QString& name, const QString& keys, bool& flag) {
+        auto* action = view->addAction(name);
+        action->setShortcut(QKeySequence(keys));
+        action->setCheckable(true);
+        connect(action, &QAction::toggled, this, [this, &flag](bool on) { flag = on; canvas->update(); });
+    };
+    toggle("Grid", "Ctrl+'", showGrid);
+    toggle("Snap to grid and guides", "Ctrl+;", snapping);
+    view->addAction("Grid spacing…", this, [this] {
+        bool ok = false;
+        const int value = QInputDialog::getInt(this, "Grid", "Spacing (pixels)", gridSpacing, 5, 1000, 5, &ok);
+        if (!ok) return;
+        gridSpacing = value;
+        QSettings().setValue("gridSpacing", value);
+        canvas->update();
+    });
+    for (const bool vertical : {true, false})
+        view->addAction(vertical ? "Add vertical guide" : "Add horizontal guide", this, [this, vertical] {
+            addGuide(vertical, (vertical ? scene.width : scene.height) / 2.0);
+        });
+    view->addAction("Clear guides", this, [this] {
+        const auto before = scene;
+        scene.verticalGuides.clear();
+        scene.horizontalGuides.clear();
+        commit(before, "Clear guides");
+    });
     auto* skin = view->addAction("Onion skin");
     skin->setShortcut(QKeySequence("Ctrl+Shift+O"));
     skin->setCheckable(true);
@@ -948,6 +987,21 @@ void MainWindow::setCamera(QPointF pan, double zoom) {
     const double values[]{pan.x(), pan.y(), zoom};
     for (int i = 0; i < 3; ++i) scene.cameraTracks[i][frame] = key(values[i]);
     refresh();
+}
+
+void MainWindow::fill(int shape) {
+    if (shape < 0) return;
+    selected = shape;
+    if (!scene.shapes[shape].rgb[0].empty()) return keyColor(fillColor);  // animated color: key it
+    const auto before = scene;
+    scene.shapes[shape].color = fillColor;
+    commit(before, "Fill");
+}
+
+void MainWindow::addGuide(bool vertical, double position) {
+    const auto before = scene;
+    (vertical ? scene.verticalGuides : scene.horizontalGuides).push_back(position);
+    commit(before, "Add guide");
 }
 
 void MainWindow::refresh() {

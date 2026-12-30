@@ -580,7 +580,7 @@ void paint(QPainter& p, const Scene& scene, int frame) {
         const double glow = s.at(Glow, frame), bright = s.at(Brightness, frame),
             contrast = s.at(Contrast, frame), saturation = s.at(Saturation, frame), hue = s.at(Hue, frame);
         const bool recolor = bright != 0 || contrast != 0 || saturation != 0 || hue != 0;
-        if (soft <= 0 && shadow <= 0 && glow <= 0 && !recolor) {
+        if (soft <= 0 && shadow <= 0 && glow <= 0 && !recolor && s.erased.empty()) {
             p.setTransform(world, true);
             drawShape(p, s, frame, shape);
         } else {  // filtered shapes go through an offscreen image at scene resolution
@@ -598,6 +598,12 @@ void paint(QPainter& p, const Scene& scene, int frame) {
                 lp.setTransform(world * QTransform::fromTranslate(-area.x(), -area.y())
                     * QTransform::fromScale(double(layer.width()) / area.width(), double(layer.height()) / area.height()));
                 drawShape(lp, s, frame, shape);
+                lp.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+                lp.setBrush(Qt::NoBrush);
+                for (const auto& e : s.erased) {
+                    lp.setPen(QPen(Qt::black, 2 * e.radius, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                    lp.drawPolyline(e.points);
+                }
                 lp.end();
                 if (recolor) correct(layer, bright, contrast, saturation, hue);
                 if (glow > 0) {  // a soft halo in the shape's own color
@@ -668,10 +674,16 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
         for (const auto& pt : s.stroke) stroke.append(QJsonArray{pt.x(), pt.y()});
         QJsonArray skin;
         for (int id : s.skin) skin.append(id);
+        QJsonArray erased;
+        for (const auto& e : s.erased) {
+            QJsonArray points;
+            for (const auto& pt : e.points) points.append(QJsonArray{pt.x(), pt.y()});
+            erased.append(QJsonObject{{"r", e.radius}, {"points", points}});
+        }
         QJsonArray nodes;
         for (const auto& n : s.nodes)
             nodes.append(QJsonArray{n.p.x(), n.p.y(), n.in.x(), n.in.y(), n.out.x(), n.out.y()});
-        shapes.append(QJsonObject{{"blend", int(s.blend)}, {"hidden", s.hidden}, {"locked", s.locked}, {"color2", s.color2.isValid() ? s.color2.name(QColor::HexArgb) : QString()},
+        shapes.append(QJsonObject{{"erased", erased}, {"blend", int(s.blend)}, {"hidden", s.hidden}, {"locked", s.locked}, {"color2", s.color2.isValid() ? s.color2.name(QColor::HexArgb) : QString()},
             {"angle", s.gradientAngle}, {"text", s.text}, {"font", s.font}, {"textSize", s.textSize}, {"image", s.image.isEmpty() ? QString() : folder.relativeFilePath(s.image)}, {"skin", skin}, {"mask", s.mask}, {"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
             {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
@@ -681,7 +693,10 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
     for (const auto& t : scene.audio)
         audio.append(QJsonObject{{"path", folder.relativeFilePath(t.path)}, {"start", t.start}, {"volume", t.volume},
             {"trimIn", t.trimIn}, {"trimOut", t.trimOut}, {"fadeIn", t.fadeIn}, {"fadeOut", t.fadeOut}});
-    return {{"camera", QJsonArray{toJson(scene.cameraTracks[0]), toJson(scene.cameraTracks[1]),
+    QJsonArray vertical, horizontal;
+    for (double g : scene.verticalGuides) vertical.append(g);
+    for (double g : scene.horizontalGuides) horizontal.append(g);
+    return {{"vguides", vertical}, {"hguides", horizontal}, {"camera", QJsonArray{toJson(scene.cameraTracks[0]), toJson(scene.cameraTracks[1]),
                                   toJson(scene.cameraTracks[2])}},
         {"audioTracks", audio},
         {"name", scene.name}, {"width", scene.width}, {"height", scene.height},
@@ -691,6 +706,8 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
 Result<Scene> sceneFromJson(const QJsonObject& root) {
     Scene sc;
     sc.name = root["name"].toString();
+    for (const auto& g : root["vguides"].toArray()) sc.verticalGuides.push_back(g.toDouble());
+    for (const auto& g : root["hguides"].toArray()) sc.horizontalGuides.push_back(g.toDouble());
     for (int i = 0; i < 3; ++i)
         if (!fromJson(root["camera"].toArray().at(i), sc.cameraTracks[i]))
             return Result<Scene>::fail("Damaged camera keyframe");
@@ -716,6 +733,12 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
         s.font = o["font"].toString();
         s.textSize = o["textSize"].toInt(96);
         s.blend = Blend(std::clamp(o["blend"].toInt(), 0, int(Blend::Add)));
+        for (const auto& value : o["erased"].toArray()) {
+            Erasure e{std::clamp(value.toObject()["r"].toDouble(), 0.1, 10000.0), {}};
+            for (const auto& pt : value.toObject()["points"].toArray())
+                e.points << QPointF(pt.toArray().at(0).toDouble(), pt.toArray().at(1).toDouble());
+            s.erased.push_back(std::move(e));
+        }
         s.hidden = o["hidden"].toBool();
         s.locked = o["locked"].toBool();
         s.mask = o["mask"].toBool();
@@ -797,7 +820,7 @@ int relinkAssets(std::vector<Scene>& scenes, const QString& folder) {
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
-    const auto data = QJsonDocument(QJsonObject{{"version", 22}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 23}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -810,7 +833,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 22) return Out::fail("Not a supported project");
+    if (version < 1 || version > 23) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");
