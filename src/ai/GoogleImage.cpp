@@ -132,10 +132,12 @@ QNetworkReply* requestStoryboard(QNetworkAccessManager& network, const Storyboar
         : QString("Break this script into storyboard panels in order. Copy dialogue exactly. "
         "Keep character and location names consistent. imagePrompt describes one illustration. "
         "Write in the script's language.\n\nSCRIPT:\n");
+    QJsonObject config{{"responseMimeType", "application/json"}, {"responseSchema", schema}};
+    if (r.model.startsWith("gemini-3"))  // answers sooner
+        config["thinkingConfig"] = QJsonObject{{"thinkingLevel", "low"}};
     const QJsonObject body{
         {"contents", QJsonArray{QJsonObject{{"parts", QJsonArray{QJsonObject{{"text", instructions + r.script}}}}}}},
-        {"generationConfig", QJsonObject{{"responseMimeType", "application/json"}, {"responseSchema", schema},
-            {"thinkingConfig", QJsonObject{{"thinkingLevel", "low"}}}}}};  // answers sooner
+        {"generationConfig", config}};
     return post(network, r.base, r.model, r.apiKey, r.timeoutMs, body);
 }
 

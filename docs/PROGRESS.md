@@ -59,7 +59,7 @@ Plugins (0.41.0): loading, running and validation tested on Linux; menu and appr
 
 Playback cache and frame-rate readout (0.47.0): cache tested on Linux; speed on Windows not measured.
 
-Real Google test on 0.53.0 (owner): key and connection OK; storyboard generation timed out. Changed in 0.53.1, unconfirmed.
+Real Google test on 0.53.0 (owner): key and connection OK; storyboard generation timed out. Changed in 0.53.1; next attempt answered 503 (model busy).
 
 ## Windows check (reported by the project owner, 0.33.0)
 Verified: build, installer, launch, animate, save/reopen, audio playback, MP4 export.

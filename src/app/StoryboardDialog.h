@@ -51,8 +51,9 @@ public:
             if (fromIdea) {
                 bool ok = false;
                 const auto idea = QInputDialog::getMultiLineText(this, "Generate storyboard",
-                    "Describe your story idea in a sentence or two", {}, &ok).trimmed();
+                    "Describe your story idea in a sentence or two", lastIdea, &ok).trimmed();
                 if (!ok || idea.isEmpty()) return;
+                lastIdea = idea;
                 const int shots = QInputDialog::getInt(this, "Generate storyboard", "Number of shots", 6, 1, 30, 1, &ok);
                 if (!ok) return;
                 source = QString("%1\n\nUse %2 panels.").arg(idea).arg(shots);
@@ -104,6 +105,7 @@ private:
         }
     }
     aas::Storyboard& board;
+    QString lastIdea;
     QPlainTextEdit* script;
     QTableWidget* table;
 };

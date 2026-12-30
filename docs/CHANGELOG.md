@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.53.2
+- Retry when Google is busy; choose the storyboard model; the idea is kept for retries.
 ## 0.53.1
 - Storyboard requests use low thinking and a longer limit; requests use HTTP/1.1; waiting time is shown.
 ## 0.53.0

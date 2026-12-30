@@ -393,6 +393,7 @@ MainWindow::MainWindow() {
     studio->addAction("Storyboard…", this, [this] { openStoryboard(); });
     studio->addAction("Characters…", this, [this] { editCharacter(); });
     studio->addAction("Test Google connection", this, [this] { testGoogle(); });
+    studio->addAction("Storyboard model…", this, [this] { chooseStoryboardModel(); });
     studio->addAction("Google API key…", this, [this] {
         bool ok = false;
         const auto key = QInputDialog::getText(this, "Google API key",
@@ -1407,11 +1408,35 @@ void MainWindow::testGoogle() {
     QStringList report{"Connected. Models used by this app:"};
     const std::pair<const char*, QString> wanted[]{
         {"Images", QSettings().value("google/model", aas::ai::ImageRequest{}.model).toString()},
-        {"Voice", aas::ai::SpeechRequest{}.model}, {"Storyboard", aas::ai::StoryboardRequest{}.model}};
+        {"Voice", aas::ai::SpeechRequest{}.model}, {"Storyboard", QSettings().value("google/textModel", aas::ai::StoryboardRequest{}.model).toString()}};
     for (const auto& [use, model] : wanted)
         report << QString("%1: %2 (%3)").arg(use, model, models.value().contains(model) ? "listed" : "NOT listed");
     report << "" << "Listing a model does not prove that billing or quota allow using it.";
     QMessageBox::information(this, "Google connection", report.join('\n'));
+}
+
+void MainWindow::chooseStoryboardModel() {
+    const auto key = aas::ai::loadKey();
+    if (key.isEmpty()) {
+        QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
+        return;
+    }
+    if (!network) network = new QNetworkAccessManager(this);
+    auto* reply = await(aas::ai::requestModels(*network, key));
+    if (!reply) return;
+    const auto models = aas::ai::readModels(*reply);
+    if (!models) { QMessageBox::warning(this, "Storyboard model", models.error()); return; }
+    static const QRegularExpression other("tts|image|embedding|live|audio|robotics|computer");
+    QStringList names;
+    for (const auto& name : models.value())
+        if (name.startsWith("gemini-") && !name.contains(other)) names << name;
+    if (names.isEmpty()) { QMessageBox::warning(this, "Storyboard model", "No text models are listed"); return; }
+    const auto current = QSettings().value("google/textModel", aas::ai::StoryboardRequest{}.model).toString();
+    bool ok = false;
+    const auto chosen = QInputDialog::getItem(this, "Storyboard model",
+        "Text model (names with \"lite\" are lighter; prices differ)", names,
+        std::max<int>(0, int(names.indexOf(current))), false, &ok);
+    if (ok) QSettings().setValue("google/textModel", chosen);
 }
 
 void MainWindow::generateSpeech() {
@@ -1549,12 +1574,19 @@ void MainWindow::openStoryboard() {
             QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
             return {};
         }
+        request.model = QSettings().value("google/textModel", request.model).toString();
         if (!network) network = new QNetworkAccessManager(this);
-        auto* reply = await(aas::ai::requestStoryboard(*network, request));
-        if (!reply) return {};
-        const auto result = aas::ai::readStoryboard(*reply);
-        if (!result) { QMessageBox::warning(this, "Storyboard", result.error()); return {}; }
-        return aas::panelsFromJson(result.value());
+        for (;;) {
+            auto* reply = await(aas::ai::requestStoryboard(*network, request));
+            if (!reply) return {};
+            const auto result = aas::ai::readStoryboard(*reply);
+            if (result) return aas::panelsFromJson(result.value());
+            const bool busy = result.error().contains("(503)");
+            const auto answer = QMessageBox::warning(QApplication::activeModalWidget(), "Storyboard",
+                result.error() + (busy ? "\n\nYou can retry, or choose another model in AI Studio > Storyboard model." : ""),
+                busy ? QMessageBox::Retry | QMessageBox::Cancel : QMessageBox::Ok);
+            if (answer != QMessageBox::Retry) return {};
+        }
     }, [this, folder](const aas::Panel& panel) -> QString {
         aas::ai::ImageRequest request;
         request.apiKey = aas::ai::loadKey();
