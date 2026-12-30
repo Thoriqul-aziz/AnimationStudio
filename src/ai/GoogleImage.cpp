@@ -67,14 +67,52 @@ QNetworkReply* requestSpeech(QNetworkAccessManager& network, const SpeechRequest
     return post(network, r.base, r.model, r.apiKey, r.timeoutMs, body);
 }
 
+QNetworkReply* requestModels(QNetworkAccessManager& network, const QString& apiKey, const QUrl& base) {
+    const QUrl url = base.resolved(QUrl("models?pageSize=1000"));
+    if (url.scheme() != "https" && url.host() != "127.0.0.1") return nullptr;
+    QNetworkRequest request(url);
+    request.setRawHeader("x-goog-api-key", apiKey.toUtf8());
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(30000);
+    return network.get(request);
+}
+
+Result<QStringList> readModels(QNetworkReply& reply) {
+    using Out = Result<QStringList>;
+    const auto response = readResponse(reply);
+    if (!response) return Out::fail(response.error());
+    QStringList names;
+    for (const auto& value : response.value()["models"].toArray())
+        names << value.toObject()["name"].toString().section('/', -1);
+    if (names.isEmpty()) return Out::fail("Google returned no models for this key");
+    return Out::ok(names);
+}
+
+// Raw 16-bit mono samples get a WAV header so that they can be played and saved.
+static QByteArray wavFromPcm(const QByteArray& pcm, int rate) {
+    const auto number = [](quint32 v, int bytes) {
+        QByteArray out;
+        for (int i = 0; i < bytes; ++i) out.append(char(v >> (8 * i)));
+        return out;
+    };
+    return "RIFF" + number(36 + pcm.size(), 4) + "WAVEfmt " + number(16, 4) + number(1, 2) + number(1, 2)
+        + number(rate, 4) + number(rate * 2, 4) + number(2, 2) + number(16, 2) + "data" + number(pcm.size(), 4) + pcm;
+}
+
 Result<QByteArray> readSpeech(QNetworkReply& reply) {
     using Out = Result<QByteArray>;
     const auto response = readResponse(reply);
     if (!response) return Out::fail(response.error());
     const auto parts = response.value()["candidates"].toArray().at(0).toObject()["content"].toObject()["parts"];
     for (const auto& value : parts.toArray()) {
-        const auto data = QByteArray::fromBase64(value.toObject()["inlineData"].toObject()["data"].toString().toLatin1());
+        const auto inline_ = value.toObject()["inlineData"].toObject();
+        const auto data = QByteArray::fromBase64(inline_["data"].toString().toLatin1());
         if (data.startsWith("RIFF")) return Out::ok(data);
+        const auto type = inline_["mimeType"].toString().toLower();
+        if (!data.isEmpty() && (type.startsWith("audio/l16") || type.startsWith("audio/pcm"))) {
+            const int rate = type.section("rate=", 1).section(';', 0, 0).toInt();
+            return Out::ok(wavFromPcm(data, rate > 0 ? rate : 24000));
+        }
     }
     return Out::fail("No WAV audio came back");
 }
@@ -86,9 +124,13 @@ QNetworkReply* requestStoryboard(QNetworkAccessManager& network, const Storyboar
     properties["seconds"] = QJsonObject{{"type", "NUMBER"}};
     const QJsonObject schema{{"type", "ARRAY"}, {"items", QJsonObject{{"type", "OBJECT"},
         {"properties", properties}, {"required", QJsonArray::fromStringList(properties.keys())}}}};
-    const QString instructions = "Break this script into storyboard panels in order. Copy dialogue exactly. "
+    const QString instructions = r.fromIdea
+        ? QString("Invent a short animated story from the idea below and return it as storyboard panels in order. "
+                  "Keep character and location names consistent. imagePrompt describes one illustration. "
+                  "Write in the idea's language.\n\nIDEA:\n")
+        : QString("Break this script into storyboard panels in order. Copy dialogue exactly. "
         "Keep character and location names consistent. imagePrompt describes one illustration. "
-        "Write in the script's language.\n\nSCRIPT:\n";
+        "Write in the script's language.\n\nSCRIPT:\n");
     const QJsonObject body{
         {"contents", QJsonArray{QJsonObject{{"parts", QJsonArray{QJsonObject{{"text", instructions + r.script}}}}}}},
         {"generationConfig", QJsonObject{{"responseMimeType", "application/json"}, {"responseSchema", schema}}}};

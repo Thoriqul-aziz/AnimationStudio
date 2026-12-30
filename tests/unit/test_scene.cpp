@@ -703,7 +703,8 @@ private slots:
             auto* socket = server.nextPendingConnection();
             connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
                 seen += socket->readAll();
-                if (!seen.endsWith("}}") || status.isEmpty()) return;  // empty status: stay silent
+                const bool complete = seen.endsWith("}}") || (seen.startsWith("GET") && seen.endsWith("\r\n\r\n"));
+                if (!complete || status.isEmpty()) return;  // empty status: stay silent
                 socket->write("HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: "
                               + QByteArray::number(body.size()) + "\r\n\r\n" + body);
                 socket->disconnectFromHost();
@@ -785,6 +786,33 @@ private slots:
         QVERIFY(seen.contains("A fox waves."));
         body = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"sorry\"}]}}]}";
         QVERIFY(!analyse());
+        const auto ask = [&](QNetworkReply* reply) {
+            QSignalSpy done(reply, &QNetworkReply::finished);
+            done.wait(5000);
+            return std::unique_ptr<QNetworkReply>(reply);
+        };
+        seen.clear();
+        body = "{\"models\":[{\"name\":\"models/gemini-3.8-flash\"}]}";
+        const auto listed = ai::readModels(*ask(ai::requestModels(network, "test-key", request.base)));
+        QVERIFY(listed);
+        QCOMPARE(listed.value(), QStringList{"gemini-3.8-flash"});
+        QVERIFY(seen.startsWith("GET /v1beta/models?pageSize=1000 "));
+        seen.clear();
+        body = "{\"candidates\":[{\"content\":{\"parts\":[{\"inlineData\":{\"mimeType\":"
+               "\"audio/L16;codec=pcm;rate=16000\",\"data\":\"" + QByteArray(32000, 1).toBase64() + "\"}}]}}]}";
+        const auto raw = ai::readSpeech(*ask(ai::requestSpeech(network, speech)));
+        QVERIFY(raw);
+        QTemporaryDir audio;
+        QFile wav(audio.filePath("p.wav"));
+        QVERIFY(wav.open(QIODevice::WriteOnly));
+        wav.write(raw.value());
+        wav.close();
+        QCOMPARE(readWav(wav.fileName()).value().seconds, 1.0);
+        seen.clear();
+        board.fromIdea = true;
+        body = "{}";
+        ai::readStoryboard(*ask(ai::requestStoryboard(network, board)));
+        QVERIFY(seen.contains("Invent a short animated story"));
         request.base = QUrl("http://example.com/");
         QVERIFY(!ai::requestImage(network, request));  // no key over plain HTTP
     }

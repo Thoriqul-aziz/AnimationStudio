@@ -90,6 +90,7 @@ private:
     void renderAll();
     bool addImage(const QImage& image, const QString& name);  // needs a saved project
     void generateImage();
+    void testGoogle();
     void showPreferences();
     void showSceneSettings();
     void editCharacter();

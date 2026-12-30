@@ -32,12 +32,18 @@ Result<QByteArray> readSpeech(QNetworkReply& reply);  // the bytes of a WAV file
 
 struct StoryboardRequest {
     QString script, apiKey;
+    bool fromIdea = false;  // invent a storyboard from a short idea
     QString model = "gemini-3.8-flash";
     QUrl base{"https://generativelanguage.googleapis.com/v1beta/"};
     int timeoutMs = 180000;
 };
 QNetworkReply* requestStoryboard(QNetworkAccessManager& network, const StoryboardRequest& request);
 Result<QJsonArray> readStoryboard(QNetworkReply& reply);  // one object per panel
+
+// Free of charge: which models this key can use. Names come without "models/".
+QNetworkReply* requestModels(QNetworkAccessManager& network, const QString& apiKey,
+                             const QUrl& base = QUrl("https://generativelanguage.googleapis.com/v1beta/"));
+Result<QStringList> readModels(QNetworkReply& reply);
 
 // Windows Credential Manager. Elsewhere only the GEMINI_API_KEY variable is read.
 QString loadKey();

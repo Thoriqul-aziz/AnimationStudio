@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.53.0
+- Google connection test; storyboard from an idea; raw audio accepted; small AI fixes.
 ## 0.52.0
 - Scene transitions, notes, whole-movie export; project format version 26.
 ## 0.51.0

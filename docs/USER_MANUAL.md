@@ -58,6 +58,8 @@ File > Import audio (WAV). Drag a waveform to move it; right-click for volume, t
 Video export (MP4, WebM, ProRes MOV, GIF) needs FFmpeg installed separately. WebM, MOV, GIF and PNG can be transparent. PNG sequence and SVG frame export need nothing extra.
 
 ## AI Studio
+Use AI Studio > Test Google connection first: it costs nothing. In Storyboard, leave the script empty to generate
+one from a short idea.
 Enter your Google API key first; requests may be charged. Images, voice and storyboard are under AI Studio.
 Lip-sync: group mouth shapes. Loudness method: closed at the bottom, widest at the top.
 Rhubarb method: name them A, B, C, D (E, F, G, H, X optional).

@@ -392,11 +392,12 @@ MainWindow::MainWindow() {
     studio->addAction("Lip-sync mouth group (offline)…", this, [this] { lipSync(); });
     studio->addAction("Storyboard…", this, [this] { openStoryboard(); });
     studio->addAction("Characters…", this, [this] { editCharacter(); });
+    studio->addAction("Test Google connection", this, [this] { testGoogle(); });
     studio->addAction("Google API key…", this, [this] {
         bool ok = false;
         const auto key = QInputDialog::getText(this, "Google API key",
             "Stored in Windows Credential Manager. Leave empty to remove.", QLineEdit::Password, {}, &ok);
-        if (ok && !aas::ai::storeKey(key.trimmed()))
+        if (ok && !(key.trimmed().isEmpty() && aas::ai::loadKey().isEmpty()) && !aas::ai::storeKey(key.trimmed()))
             QMessageBox::warning(this, "API key", "Could not change the stored key on this system.");
     });
     auto* edit = menuBar()->addMenu("&Edit");
@@ -1384,6 +1385,27 @@ QNetworkReply* MainWindow::await(QNetworkReply* reply) {
     return progress.wasCanceled() ? nullptr : reply;
 }
 
+void MainWindow::testGoogle() {
+    const auto key = aas::ai::loadKey();
+    if (key.isEmpty()) {
+        QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
+        return;
+    }
+    if (!network) network = new QNetworkAccessManager(this);
+    auto* reply = await(aas::ai::requestModels(*network, key));
+    if (!reply) return;
+    const auto models = aas::ai::readModels(*reply);
+    if (!models) { QMessageBox::warning(this, "Connection failed", models.error()); return; }
+    QStringList report{"Connected. Models used by this app:"};
+    const std::pair<const char*, QString> wanted[]{
+        {"Images", QSettings().value("google/model", aas::ai::ImageRequest{}.model).toString()},
+        {"Voice", aas::ai::SpeechRequest{}.model}, {"Storyboard", aas::ai::StoryboardRequest{}.model}};
+    for (const auto& [use, model] : wanted)
+        report << QString("%1: %2 (%3)").arg(use, model, models.value().contains(model) ? "listed" : "NOT listed");
+    report << "" << "Listing a model does not prove that billing or quota allow using it.";
+    QMessageBox::information(this, "Google connection", report.join('\n'));
+}
+
 void MainWindow::generateSpeech() {
     stop();
     aas::ai::SpeechRequest request;
@@ -1510,9 +1532,10 @@ void MainWindow::openStoryboard() {
     const auto loaded = aas::loadStoryboard(folder);
     if (!loaded) { QMessageBox::warning(this, "Storyboard", loaded.error()); return; }
     auto board = loaded.value();
-    StoryboardDialog dialog(board, [this](const QString& script) -> std::vector<aas::Panel> {
+    StoryboardDialog dialog(board, [this](const QString& script, bool fromIdea) -> std::vector<aas::Panel> {
         aas::ai::StoryboardRequest request;
         request.script = script.left(100000);
+        request.fromIdea = fromIdea;
         request.apiKey = aas::ai::loadKey();
         if (request.apiKey.isEmpty()) {
             QMessageBox::information(this, "AI", "Set your Google API key in the AI Studio menu first.");
@@ -1702,7 +1725,7 @@ void MainWindow::generateImage() {
     const int chosen = character->currentIndex() - 1;
     request.prompt = chosen < 0 ? lastPrompt : characters[chosen].promptText() + "\n\n" + lastPrompt;
     request.aspect = aspect->currentText();
-    request.model = model->text().trimmed();
+    if (!model->text().trimmed().isEmpty()) request.model = model->text().trimmed();
     QSettings().setValue("google/model", request.model);
     if (!network) network = new QNetworkAccessManager(this);
     auto* reply = aas::ai::requestImage(*network, request);

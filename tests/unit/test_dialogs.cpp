@@ -1,5 +1,6 @@
 #include "app/MainWindow.h"
 #include "app/Shortcuts.h"
+#include "app/StoryboardDialog.h"
 #include "app/WaveView.h"
 #include "core/Storyboard.h"
 #include <QtTest>
@@ -176,6 +177,27 @@ private slots:
         QVERIFY(w.scene.shapes[0].converters.empty());
         QCOMPARE(int(w.scene.shapes[0].tracks[Rotation].size()), w.scene.frames);
         w.history.setClean();
+    }
+    void storyboardFromAnIdea() {
+        Storyboard board;
+        QString sent;
+        bool idea = false;
+        StoryboardDialog dialog(board, [&](const QString& text, bool fromIdea) {
+            sent = text;
+            idea = fromIdea;
+            return std::vector<Panel>{Panel{"Wake up", "", "", "The fox yawns"}};
+        }, [](const Panel&) { return QString(); }, nullptr);
+        onDialog([](QDialog* first) {
+            first->findChild<QPlainTextEdit*>()->setPlainText("A sleepy fox");
+            onDialog([](QDialog* second) { second->findChild<QSpinBox*>()->setValue(3); second->accept(); });
+            first->accept();
+        });
+        for (auto* button : dialog.findChildren<QPushButton*>())
+            if (button->text().startsWith("Suggest")) button->click();
+        QVERIFY(idea);
+        QVERIFY(sent.startsWith("A sleepy fox") && sent.contains("3 panels"));
+        QCOMPARE(board.panels.size(), size_t(1));
+        QVERIFY(board.script.contains("The fox yawns"));
     }
     void textDialog() {
         MainWindow w;
