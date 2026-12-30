@@ -1,5 +1,5 @@
 # Feature matrix, 0.41.0
-Status: **Verified** = you reported it working on Windows (0.33.0, may have changed since).
+Status: **Verified** = you reported it working on Windows (0.33.0, or checklist steps 1-8 on 0.41.0).
 **Tested** = automated tests on Linux, often not covering the windows. **Implemented** = written, untested.
 **Missing** = not built.
 
@@ -19,3 +19,9 @@ Status: **Verified** = you reported it working on Windows (0.33.0, may have chan
 | Safety, extension | | autosave, recovery, backups, shortcuts, themes, plugins v1 | asset relinking, recent files, saved workspaces |
 
 Also open: project licence, performance measurements, tutorials.
+
+## Verified on Windows, 0.41.0 (reported by the project owner)
+Installer and icon; bones with rigid attach; dragging a forearm tip (IK); grouping; loudness lip-sync; text;
+gradient; onion skin; save and double-click reopen; MP4 export with sound.
+Not reported: Google AI and key storage (step 9), plugins (step 10), and features outside the checklist.
+These override the Tested/Implemented column above.

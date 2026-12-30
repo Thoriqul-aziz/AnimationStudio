@@ -60,3 +60,5 @@ Plugins (0.41.0): loading, running and validation tested on Linux; menu and appr
 ## Windows check (reported by the project owner, 0.33.0)
 Verified: build, installer, launch, animate, save/reopen, audio playback, MP4 export.
 Not yet reported: AI features and key storage, and everything not listed here.
+
+0.41.0 Windows checklist steps 1-8 reported OK; 9-10 not reported.
