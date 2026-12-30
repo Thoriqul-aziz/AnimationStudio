@@ -560,6 +560,8 @@ void drawShape(QPainter& p, const Shape& s, int frame, const QPainterPath& path)
 
 void paint(QPainter& p, const Scene& scene, int frame) {
     p.setRenderHint(QPainter::Antialiasing);
+    // Effects are computed at the output's scale, so small previews are cheaper.
+    const double detail = std::clamp(std::sqrt(std::abs(p.transform().determinant())), 0.05, 1.0);
     for (int i = 0; i < int(scene.shapes.size()); ++i) {
         const auto& s = scene.shapes[i];
         if (s.group || s.bone || scene.isMask(i) || !scene.visible(i)) continue;
@@ -588,11 +590,13 @@ void paint(QPainter& p, const Scene& scene, int frame) {
                     .united(scene.camera(frame).inverted().mapRect(QRectF(0, 0, scene.width, scene.height)))
                     .adjusted(-pad, -pad, pad, pad)).toAlignedRect();
             if (!area.isEmpty()) {
-                QImage layer(area.size(), QImage::Format_ARGB32_Premultiplied);
+                QImage layer(std::max(1, qRound(area.width() * detail)), std::max(1, qRound(area.height() * detail)),
+                             QImage::Format_ARGB32_Premultiplied);
                 layer.fill(Qt::transparent);
                 QPainter lp(&layer);
                 lp.setRenderHint(QPainter::Antialiasing);
-                lp.setTransform(world * QTransform::fromTranslate(-area.x(), -area.y()));
+                lp.setTransform(world * QTransform::fromTranslate(-area.x(), -area.y())
+                    * QTransform::fromScale(double(layer.width()) / area.width(), double(layer.height()) / area.height()));
                 drawShape(lp, s, frame, shape);
                 lp.end();
                 if (recolor) correct(layer, bright, contrast, saturation, hue);
@@ -602,11 +606,11 @@ void paint(QPainter& p, const Scene& scene, int frame) {
                     hp.setCompositionMode(QPainter::CompositionMode_SourceIn);
                     hp.fillRect(halo.rect(), s.colorAt(frame));
                     hp.end();
-                    blur(halo, 6);
+                    blur(halo, qRound(6 * detail));
                     const double opacity = p.opacity();
                     p.setOpacity(opacity * glow);
-                    p.drawImage(area.topLeft(), halo);
-                    p.drawImage(area.topLeft(), halo);  // twice for a visible halo
+                    p.drawImage(area, halo);
+                    p.drawImage(area, halo);  // twice for a visible halo
                     p.setOpacity(opacity);
                 }
                 if (shadow > 0) {
@@ -615,11 +619,11 @@ void paint(QPainter& p, const Scene& scene, int frame) {
                     dp.setCompositionMode(QPainter::CompositionMode_SourceIn);
                     dp.fillRect(dark.rect(), QColor(0, 0, 0, qRound(160 * shadow)));
                     dp.end();
-                    blur(dark, 3);
-                    p.drawImage(area.topLeft() + QPoint(10, 10), dark);
+                    blur(dark, qRound(3 * detail));
+                    p.drawImage(area.translated(10, 10), dark);
                 }
-                blur(layer, qRound(soft / 3));
-                p.drawImage(area.topLeft(), layer);
+                blur(layer, qRound(soft / 3 * detail));
+                p.drawImage(area, layer);
             }
         }
         p.restore();

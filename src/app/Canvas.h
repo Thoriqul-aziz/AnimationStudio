@@ -46,7 +46,7 @@ protected:
         const bool reuse = win.playing() && (camera || win.scene.camera(win.frame).isIdentity());
         if (reuse) {
             p.setRenderHint(QPainter::SmoothPixmapTransform);
-            p.drawImage(0, 0, rendered(camera));
+            p.drawImage(QRect(0, 0, win.scene.width, win.scene.height), rendered(camera));
             return;
         }
         if (win.throughCamera) {  // exactly what will be rendered
@@ -329,10 +329,13 @@ private:
     QImage rendered(bool camera) {
         if (camera != cacheCamera) { cache.clear(); cacheCamera = camera; }
         if (const auto found = cache.find(win.frame); found != cache.end()) return found->second;
-        QImage image(win.scene.width, win.scene.height, QImage::Format_ARGB32_Premultiplied);
+        const int d = win.previewDivisor;
+        QImage image(std::max(1, win.scene.width / d), std::max(1, win.scene.height / d),
+                     QImage::Format_ARGB32_Premultiplied);
         image.fill(Qt::white);
         QPainter p(&image);
-        if (camera) p.setTransform(win.scene.camera(win.frame));
+        p.scale(double(image.width()) / win.scene.width, double(image.height()) / win.scene.height);
+        if (camera) p.setTransform(win.scene.camera(win.frame), true);
         aas::paint(p, win.scene, win.frame);
         p.end();
         if ((cache.size() + 1) * image.sizeInBytes() <= 512 * 1024 * 1024) cache.emplace(win.frame, image);

@@ -29,6 +29,7 @@ public:
     void setCamera(QPointF pan, double zoom);  // keys the camera at this frame (no undo step)
     int polygonSides = 6, starPoints = 5;
     bool onion = false;
+    int previewDivisor = 1;  // playback only; export is always full size
     int onionFrames = 2;
     void copyPose();  // selected layer and everything under it
     void pastePose();

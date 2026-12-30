@@ -607,6 +607,20 @@ MainWindow::MainWindow() {
         for (auto& track : scene.cameraTracks) track.clear();
         commit(before, "Reset camera");
     });
+    previewDivisor = std::clamp(QSettings().value("previewDivisor", 1).toInt(), 1, 4);
+    auto* quality = view->addMenu("Preview quality");
+    auto* choices = new QActionGroup(this);
+    for (const auto& [label, divisor] : {std::pair("Full", 1), std::pair("Half", 2), std::pair("Quarter", 4)}) {
+        auto* action = choices->addAction(quality->addAction(label));
+        action->setCheckable(true);
+        action->setChecked(divisor == previewDivisor);
+        connect(action, &QAction::triggered, this, [this, divisor] {
+            previewDivisor = divisor;
+            QSettings().setValue("previewDivisor", divisor);
+            canvas->clearCache();
+            canvas->update();
+        });
+    }
     auto* skin = view->addAction("Onion skin");
     skin->setShortcut(QKeySequence("Ctrl+Shift+O"));
     skin->setCheckable(true);

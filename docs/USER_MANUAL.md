@@ -22,6 +22,8 @@ Edit > Insert frames and Delete frames retime keys, camera and audio from the cu
 
 Properties also holds Blur, Shadow, Glow, Brightness, Contrast, Saturation and Hue; all can be keyframed.
 
+If playback stutters, choose View > Preview quality > Half or Quarter. Exports stay full quality.
+
 ## Organise
 Ctrl+] and Ctrl+[ move a layer forward or back. Edit > Blend mode changes how a shape mixes with what is below.
 Ctrl+H hides a layer, Ctrl+L locks it, F2 renames it. Ctrl+Shift+O shows onion skin (red before, green after).

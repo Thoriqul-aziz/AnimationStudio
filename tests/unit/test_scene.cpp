@@ -1336,7 +1336,41 @@ private slots:
         };
         const auto plain = time();
         for (auto& shape : sc.shapes) shape.tracks[Glow] = {{0, {1, Interp::Linear}}};
-        qInfo("RENDER plain=%lld ms glow=%lld ms", plain, time());
+        const auto full = time();
+        QImage small(sc.width / 2, sc.height / 2, QImage::Format_ARGB32_Premultiplied);
+        QElapsedTimer timer;
+        timer.start();
+        QPainter p(&small);
+        p.scale(0.5, 0.5);
+        paint(p, sc, 0);
+        p.end();
+        qInfo("RENDER plain=%lld ms glow=%lld ms half=%lld ms", plain, full, timer.elapsed());
+    }
+    void halfSizeEffectsLookAlike() {
+        Scene sc;
+        sc.width = sc.height = 200;
+        Shape s;
+        s.size = {80, 80};
+        s.color = Qt::red;
+        s.tracks[X] = s.tracks[Y] = {{0, {100, Interp::Linear}}};
+        s.tracks[Glow] = {{0, {1, Interp::Linear}}};
+        s.tracks[Shadow] = {{0, {1, Interp::Linear}}};
+        sc.shapes = {s};
+        const auto render = [&](int size) {
+            QImage image(size, size, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QPainter p(&image);
+            p.scale(size / 200.0, size / 200.0);
+            paint(p, sc, 0);
+            p.end();
+            return image;
+        };
+        const QImage full = render(200), half = render(100);
+        for (const QPoint at : {QPoint(100, 100), QPoint(146, 100), QPoint(150, 150), QPoint(180, 180)}) {
+            const QColor a = full.pixelColor(at), b = half.pixelColor(at / 2);
+            QVERIFY2(std::abs(a.red() - b.red()) < 40 && std::abs(a.green() - b.green()) < 40,
+                     qPrintable(QString("at %1: %2 vs %3").arg(at.x()).arg(a.name(), b.name())));
+        }
     }
     void rejectsBadFile() {
         QTemporaryFile f;

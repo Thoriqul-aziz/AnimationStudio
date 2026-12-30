@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.48.0
+- Half and quarter preview quality; effects render faster at small scales.
 ## 0.47.0
 - Playback reuses rendered frames; status bar shows the achieved frame rate.
 ## 0.46.0
