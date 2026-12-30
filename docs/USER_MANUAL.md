@@ -34,6 +34,11 @@ Group the parts of a face (eyes, mouths, brows). Pose it, then Character > Save 
 keys that pose at the current frame. Show or hide parts with Opacity, not Ctrl+H.
 Character > Save character rig stores the selected group or bone, posed as now and without animation, for other projects.
 
+## Converters
+Select a layer and choose Convert property (Edit menu or Properties). Sine wave and Random add movement on top of the
+keyframes; Time loop repeats a range; Linear adds a steady change; Stepped holds values. A field marked ~ edits the
+keyframed base value. Edit > Bake converters to keys turns the result into ordinary keyframes.
+
 ## Organise
 Ctrl+] and Ctrl+[ move a layer forward or back. Edit > Blend mode changes how a shape mixes with what is below.
 Ctrl+H hides a layer, Ctrl+L locks it, F2 renames it. Ctrl+Shift+O shows onion skin (red before, green after).

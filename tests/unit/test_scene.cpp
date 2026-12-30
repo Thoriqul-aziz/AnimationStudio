@@ -1467,6 +1467,38 @@ private slots:
         QVERIFY(back.applyExpression(face, "Open", 20));
         QCOMPARE(back.shapes[1].at(Opacity, 20), 1.0);
     }
+    void converters() {
+        Shape s;
+        s.tracks[X] = {{0, {100, Interp::Linear}}, {10, {200, Interp::Linear}}};
+        s.converters[Y] = {Converter::Sine, 10, 24, 0};
+        QCOMPARE(s.at(Y, 6), 10.0);
+        QCOMPARE(s.at(Y, 18), -10.0);
+        s.converters[X] = {Converter::Loop, 0, 20, 0};
+        QCOMPARE(s.at(X, 25), 150.0);
+        s.converters[X] = {Converter::Step, 5, 0, 0};
+        QCOMPARE(s.at(X, 9), 150.0);
+        s.converters[X] = {Converter::Linear, 2, 0, 0};
+        QCOMPARE(s.at(X, 10), 220.0);
+        QCOMPARE(s.base(X, 10), 200.0);
+        s.converters[Rotation] = {Converter::Random, 30, 4, 7};
+        std::set<double> seen;
+        for (int f = 0; f < 40; ++f) {
+            QVERIFY(std::abs(s.at(Rotation, f)) <= 30);
+            seen.insert(s.at(Rotation, f));
+        }
+        QVERIFY(seen.size() > 10);
+        Scene sc;
+        sc.shapes = {s};
+        QTemporaryDir dir;
+        QVERIFY(save(sc, dir.filePath("c.animproj")));
+        Shape back = load(dir.filePath("c.animproj")).value().shapes[0];
+        QCOMPARE(back.at(Rotation, 13), s.at(Rotation, 13));
+        const double y = back.at(Y, 18), x = back.at(X, 10);
+        back.bakeConverters(48);
+        QVERIFY(back.converters.empty());
+        QCOMPARE(back.at(Y, 18), y);
+        QCOMPARE(back.at(X, 10), x);
+    }
     void rejectsBadFile() {
         QTemporaryFile f;
         QVERIFY(f.open());

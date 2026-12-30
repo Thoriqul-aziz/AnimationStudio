@@ -251,6 +251,9 @@ MainWindow::MainWindow() {
         const auto c = QColorDialog::getColor(scene.shapes[selected].colorAt(frame), this);
         if (c.isValid()) keyColor(c);
     });
+    auto* convert = new QPushButton("Convert property…");
+    form->addRow(convert);
+    connect(convert, &QPushButton::clicked, this, [this] { convertProperty(); });
     auto* removeKey = new QPushButton("Remove keys at this frame");
     form->addRow(removeKey);
     connect(removeKey, &QPushButton::clicked, this, [this] {
@@ -553,6 +556,8 @@ MainWindow::MainWindow() {
         scene.shapes[selected].color2 = QColor();
         commit(before, "Remove gradient");
     });
+    edit->addAction("Convert property…", this, [this] { convertProperty(); });
+    edit->addAction("Bake converters to keys", this, [this] { bakeConverters(); });
     edit->addAction("Restore erased parts", this, [this] {
         if (selected < 0 || scene.shapes[selected].erased.empty() || !scene.editable(selected)) return;
         const auto before = scene;
@@ -957,6 +962,76 @@ void MainWindow::findMissing() {
     QMessageBox::information(this, "Missing files", QString("Found %1 of %2.").arg(found).arg(missing.size()));
 }
 
+void MainWindow::convertProperty() {
+    if (selected < 0 || !scene.editable(selected))
+        return statusBar()->showMessage("Select an unlocked layer first", 5000);
+    QDialog dialog(this);
+    dialog.setWindowTitle("Convert property");
+    auto* form = new QFormLayout(&dialog);
+    auto* property = new QComboBox;
+    property->addItems({"X", "Y", "Rotation", "Scale", "Opacity", "Blur", "Shadow", "Glow",
+                        "Brightness", "Contrast", "Saturation", "Hue"});
+    auto* type = new QComboBox;
+    type->addItems({"None (remove)", "Sine wave", "Random", "Time loop", "Linear", "Stepped"});
+    form->addRow("Property", property);
+    form->addRow("Converter", type);
+    std::array<QLabel*, 3> labels{};
+    std::array<QDoubleSpinBox*, 3> values{};
+    for (int i = 0; i < 3; ++i) {
+        labels[i] = new QLabel;
+        values[i] = new QDoubleSpinBox;
+        values[i]->setRange(-100000, 100000);
+        values[i]->setDecimals(3);
+        form->addRow(labels[i], values[i]);
+    }
+    // Field names and starting values for each converter type.
+    const auto show = [&](int choice) {
+        static const char* names[6][3]{{"", "", ""}, {"Size (+/-)", "Period (frames)", "Phase (degrees)"},
+            {"Size (+/-)", "New value every (frames)", "Seed"}, {"First frame", "Length (frames)", ""},
+            {"Change per frame", "", ""}, {"Hold each value (frames)", "", ""}};
+        const double starts[6][3]{{0, 0, 0}, {10, double(scene.fps), 0}, {10, 6, 1}, {0, double(scene.fps), 0},
+                                  {1, 0, 0}, {3, 0, 0}};
+        const auto& converters = scene.shapes[selected].converters;
+        const auto found = converters.find(property->currentIndex());
+        const bool same = found != converters.end() && found->second.type == choice - 1;
+        const double saved[]{same ? found->second.a : 0, same ? found->second.b : 0, same ? found->second.c : 0};
+        for (int i = 0; i < 3; ++i) {
+            const bool used = *names[choice][i] != 0;
+            labels[i]->setText(names[choice][i]);
+            labels[i]->setVisible(used);
+            values[i]->setVisible(used);
+            values[i]->setValue(same ? saved[i] : starts[choice][i]);
+        }
+    };
+    const auto load = [&] {
+        const auto found = scene.shapes[selected].converters.find(property->currentIndex());
+        type->setCurrentIndex(found == scene.shapes[selected].converters.end() ? 0 : found->second.type + 1);
+        show(type->currentIndex());
+    };
+    connect(property, &QComboBox::currentIndexChanged, &dialog, load);
+    connect(type, &QComboBox::currentIndexChanged, &dialog, show);
+    load();
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (!dialog.exec()) return;
+    const auto before = scene;
+    auto& converters = scene.shapes[selected].converters;
+    if (type->currentIndex() == 0) converters.erase(property->currentIndex());
+    else converters[property->currentIndex()] = {type->currentIndex() - 1, values[0]->value(),
+                                                 values[1]->value(), values[2]->value()};
+    commit(before, "Convert property");
+}
+
+void MainWindow::bakeConverters() {
+    if (selected < 0 || !scene.editable(selected) || scene.shapes[selected].converters.empty())
+        return statusBar()->showMessage("Select an unlocked layer that has converters", 5000);
+    const auto before = scene;
+    scene.shapes[selected].bakeConverters(scene.frames);
+    commit(before, "Bake converters");
+}
+
 void MainWindow::saveExpression() {
     if (selected < 0) return statusBar()->showMessage("Select the face or character group first", 5000);
     bool ok = false;
@@ -1099,7 +1174,9 @@ void MainWindow::refresh() {
         fields[i]->setEnabled(selected >= 0 && scene.editable(selected) && (i < aas::Blur
             || (!scene.shapes[selected].group && !scene.shapes[selected].bone)));
         if (selected < 0) continue;
-        fields[i]->setValue(scene.shapes[selected].at(aas::Prop(i), frame));
+        const bool converted = scene.shapes[selected].converters.count(i) > 0;
+        fields[i]->setPrefix(converted ? "~ " : "");  // computed: the field edits the keyframed base
+        fields[i]->setValue(scene.shapes[selected].base(aas::Prop(i), frame));
         keyed |= scene.shapes[selected].tracks[i].count(frame) > 0;
     }
     if (selected >= 0) keyed |= scene.shapes[selected].rgb[0].count(frame) > 0;

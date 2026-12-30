@@ -45,6 +45,14 @@ struct Erasure { double radius; QPolygonF points; };
 // A named pose of a layer and everything under it (a smile, a blink, a hand shape).
 struct Expression { QString name; std::vector<Pose> poses; };
 
+// Computes a property from time, on top of its keyframes (as Synfig's "Convert" does).
+struct Converter {
+    enum Type { Sine, Random, Loop, Linear, Step };
+    int type = Sine;
+    double a = 0, b = 0, c = 0;  // Sine: size, period, phase. Random: size, interval, seed.
+                                 // Loop: first frame, length. Linear: change per frame. Step: hold.
+};
+
 struct Shape {
     std::vector<Node> nodes;  // Bezier path when not empty
     bool closed = false;
@@ -82,7 +90,10 @@ struct Shape {
     std::array<Track, PropCount> tracks;
     QPolygonF stroke;  // freehand line around the origin; empty for solid shapes
     std::array<Track, 3> rgb;  // color keys; empty means the fixed color
+    std::map<int, Converter> converters;  // by property
     double at(Prop p, int frame) const;
+    double base(Prop p, int frame) const;  // the keyframed value alone; this is what editing changes
+    void bakeConverters(int frames);       // turns computed values into ordinary keys
     QColor colorAt(int frame) const;
     std::set<int> keyFrames() const;
     Pose pose(int frame) const;

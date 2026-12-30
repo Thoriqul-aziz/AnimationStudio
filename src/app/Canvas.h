@@ -233,7 +233,7 @@ protected:
             if (win.selected >= 0 && !(e->modifiers() & Qt::AltModifier))
                 for (int up; (up = win.scene.parentIndex(win.selected)) >= 0 && win.scene.shapes[up].group;) win.selected = up;
             if (win.selected >= 0)
-                origin = {shapes[win.selected].at(aas::X, win.frame), shapes[win.selected].at(aas::Y, win.frame)};
+                origin = {shapes[win.selected].base(aas::X, win.frame), shapes[win.selected].base(aas::Y, win.frame)};
         } else {
             aas::Shape s;
             s.ellipse = win.tool == MainWindow::Ellipse;
@@ -295,13 +295,19 @@ protected:
             if (boneMode == 3) s.tip = inv.map(now) - s.pivot;
             else if (boneMode == 2) {
                 const auto [r1, r2] = win.scene.ik(win.selected, now, win.frame);
-                win.scene.shapes[up].tracks[aas::Rotation][win.frame] = win.key(r1);
-                s.tracks[aas::Rotation][win.frame] = win.key(r2);
+                auto& upper = win.scene.shapes[up];
+                const auto extra = [&](const aas::Shape& bone) {  // what a converter adds
+                    return bone.at(aas::Rotation, win.frame) - bone.base(aas::Rotation, win.frame);
+                };
+                const double k1 = r1 - extra(upper), k2 = r2 - extra(s);
+                upper.tracks[aas::Rotation][win.frame] = win.key(k1);
+                s.tracks[aas::Rotation][win.frame] = win.key(k2);
             } else {
                 const QPointF v = inv.map(now) - s.pivot - QPointF(s.at(aas::X, win.frame), s.at(aas::Y, win.frame));
                 const double deg = (std::atan2(v.y(), v.x()) - std::atan2(s.tip.y(), s.tip.x())) * 180 / M_PI;
                 const double previous = s.at(aas::Rotation, win.frame);
-                s.tracks[aas::Rotation][win.frame] = win.key(s.limit(deg + 360 * std::round((previous - deg) / 360)));
+                const double extra = previous - s.base(aas::Rotation, win.frame);
+                s.tracks[aas::Rotation][win.frame] = win.key(s.limit(deg + 360 * std::round((previous - deg) / 360)) - extra);
             }
             moved = true;
             return win.refresh();

@@ -47,8 +47,48 @@ double valueAt(const Track& t, int frame, double fallback) {
 
 }
 
+double Shape::base(Prop p, int frame) const { return valueAt(tracks[p], frame, kDefaults[p]); }
+
+void Shape::bakeConverters(int frames) {
+    for (const auto& [p, converter] : std::map<int, Converter>(converters)) {
+        Track baked;
+        for (int f = 0; f < frames; ++f) baked[f] = {at(Prop(p), f), Interp::Linear};
+        tracks[p] = std::move(baked);
+        converters.erase(p);
+    }
+}
+
 double Shape::at(Prop p, int frame) const {
-    const double v = valueAt(tracks[p], frame, kDefaults[p]);
+    double v = base(p, frame);
+    if (const auto it = converters.find(p); it != converters.end()) {
+        const Converter& k = it->second;
+        const auto wrap = [](int value, int length) { return ((value % length) + length) % length; };
+        const auto period = [](double d) { return int(std::clamp(d, 1.0, 100000.0)); };
+        switch (k.type) {
+        case Converter::Sine:
+            v += k.a * std::sin(2 * M_PI * (frame / std::max(k.b, 1.0) + k.c / 360));
+            break;
+        case Converter::Random: {  // smooth noise, the same on every run and computer
+            const auto noise = [&](quint32 n) {
+                quint32 x = (n + 1) * 2654435761u ^ (quint32(std::clamp(k.c, 0.0, 1e9)) + 1) * 2246822519u;
+                x = (x ^ (x >> 15)) * 2246822519u;
+                x ^= x >> 13;
+                return x / 2147483647.5 - 1;
+            };
+            const double position = double(frame) / period(k.b), u = position - std::floor(position);
+            const double from = noise(quint32(position)), to = noise(quint32(position) + 1);
+            v += k.a * (from + (to - from) * u * u * (3 - 2 * u));
+            break;
+        }
+        case Converter::Loop: {
+            const int first = int(std::clamp(k.a, 0.0, 100000.0));
+            if (frame >= first) v = base(p, first + wrap(frame - first, period(k.b)));
+            break;
+        }
+        case Converter::Linear: v += k.a * frame; break;
+        case Converter::Step: v = base(p, frame - wrap(frame, period(k.a))); break;
+        }
+    }
     if (p == Rotation) return limit(v);
     if (p == Blur) return std::clamp(v, 0.0, 100.0);
     if (p == Shadow || p == Glow) return std::clamp(v, 0.0, 1.0);
@@ -334,7 +374,7 @@ void Scene::saveExpression(int i, const QString& name, int frame) {
     for (int j : subtree(i)) {
         Pose pose = shapes[j].pose(frame);
         for (const int p : {X, Y, Rotation, Scale, Opacity})  // record these even if not yet animated
-            if (!pose.props[p]) pose.props[p] = Key{shapes[j].at(Prop(p), frame), Interp::Linear};
+            if (!pose.props[p]) pose.props[p] = Key{shapes[j].base(Prop(p), frame), Interp::Linear};
         e.poses.push_back(pose);
     }
     auto& list = shapes[i].expressions;
@@ -352,7 +392,7 @@ bool Scene::applyExpression(int i, const QString& name, int frame) {
             Pose pose = poses[k];
             for (int p = 0; p < PropCount; ++p) {
                 if (!pose.props[p] || !s.tracks[p].empty()) continue;
-                const double current = s.at(Prop(p), frame);
+                const double current = s.base(Prop(p), frame);
                 if (std::abs(pose.props[p]->value - current) < 1e-9) pose.props[p].reset();  // nothing to change
                 else if (frame > 0) s.tracks[p][0] = {current, Interp::Linear};  // keep the start as it was
             }
@@ -752,10 +792,12 @@ QJsonObject sceneToJson(const Scene& scene, const QDir& folder) {
             }
             expressions.append(QJsonObject{{"name", e.name}, {"poses", poses}});
         }
+        QJsonArray converters;
+        for (const auto& [p, k] : s.converters) converters.append(QJsonArray{p, k.type, k.a, k.b, k.c});
         QJsonArray nodes;
         for (const auto& n : s.nodes)
             nodes.append(QJsonArray{n.p.x(), n.p.y(), n.in.x(), n.in.y(), n.out.x(), n.out.y()});
-        shapes.append(QJsonObject{{"expressions", expressions}, {"erased", erased}, {"blend", int(s.blend)}, {"hidden", s.hidden}, {"locked", s.locked}, {"color2", s.color2.isValid() ? s.color2.name(QColor::HexArgb) : QString()},
+        shapes.append(QJsonObject{{"converters", converters}, {"expressions", expressions}, {"erased", erased}, {"blend", int(s.blend)}, {"hidden", s.hidden}, {"locked", s.locked}, {"color2", s.color2.isValid() ? s.color2.name(QColor::HexArgb) : QString()},
             {"angle", s.gradientAngle}, {"text", s.text}, {"font", s.font}, {"textSize", s.textSize}, {"image", s.image.isEmpty() ? QString() : folder.relativeFilePath(s.image)}, {"skin", skin}, {"mask", s.mask}, {"limited", s.limited}, {"min", s.minAngle}, {"max", s.maxAngle}, {"bone", s.bone}, {"tx", s.tip.x()}, {"ty", s.tip.y()}, {"nodes", nodes}, {"closed", s.closed}, {"group", s.group}, {"id", s.id}, {"parent", s.parent},
             {"px", s.pivot.x()}, {"py", s.pivot.y()}, {"stroke", stroke}, {"rgb", rgb},{"name", s.name}, {"ellipse", s.ellipse},
             {"color", s.color.name(QColor::HexArgb)}, {"w", s.size.width()},
@@ -824,6 +866,13 @@ Result<Scene> sceneFromJson(const QJsonObject& root) {
                 e.poses.push_back(pose);
             }
             s.expressions.push_back(std::move(e));
+        }
+        for (const auto& value : o["converters"].toArray()) {
+            const auto k = value.toArray();
+            const int p = k.at(0).toInt(-1), type = k.at(1).toInt(-1);
+            if (p < 0 || p >= PropCount || type < 0 || type > Converter::Step)
+                return Result<Scene>::fail("Damaged converter");
+            s.converters[p] = {type, k.at(2).toDouble(), k.at(3).toDouble(), k.at(4).toDouble()};
         }
         s.hidden = o["hidden"].toBool();
         s.locked = o["locked"].toBool();
@@ -921,7 +970,7 @@ Result<bool> saveRig(std::vector<Shape> parts, const QString& path) {
 Result<bool> saveProject(const std::vector<Scene>& scenes, const QString& path) {
     QJsonArray list;
     for (const auto& scene : scenes) list.append(sceneToJson(scene, QFileInfo(path).absoluteDir()));
-    const auto data = QJsonDocument(QJsonObject{{"version", 24}, {"scenes", list}}).toJson();
+    const auto data = QJsonDocument(QJsonObject{{"version", 25}, {"scenes", list}}).toJson();
     QSaveFile file(path);  // atomic: the old file survives a failed write
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return Result<bool>::fail(file.errorString());
@@ -934,7 +983,7 @@ Result<std::vector<Scene>> loadProject(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return Out::fail(file.errorString());
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     const int version = root["version"].toInt();
-    if (version < 1 || version > 24) return Out::fail("Not a supported project");
+    if (version < 1 || version > 25) return Out::fail("Not a supported project");
     // Before version 9 the file was a single scene.
     const auto list = version < 9 ? QJsonArray{root} : root["scenes"].toArray();
     if (list.isEmpty() || list.size() > 1000) return Out::fail("Project has no usable scenes");

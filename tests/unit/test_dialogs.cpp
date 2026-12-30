@@ -158,6 +158,25 @@ private slots:
         QVERIFY(loadStoryboard(dir.path()).value().panels[0].approved);
         w.history.setClean();
     }
+    void convertWindow() {
+        MainWindow w;
+        w.scene.shapes = {Shape{}};
+        w.selected = 0;
+        w.refresh();
+        onDialog([](QDialog* dialog) {
+            const auto combos = dialog->findChildren<QComboBox*>();
+            combos[0]->setCurrentText("Rotation");
+            combos[1]->setCurrentText("Sine wave");
+            dialog->findChildren<QDoubleSpinBox*>()[0]->setValue(45);
+            dialog->accept();
+        });
+        command(w, "Convert property")->trigger();
+        QCOMPARE(w.scene.shapes[0].converters.at(Rotation).a, 45.0);
+        command(w, "Bake converters to keys")->trigger();
+        QVERIFY(w.scene.shapes[0].converters.empty());
+        QCOMPARE(int(w.scene.shapes[0].tracks[Rotation].size()), w.scene.frames);
+        w.history.setClean();
+    }
     void textDialog() {
         MainWindow w;
         Shape s;

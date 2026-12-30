@@ -42,6 +42,8 @@ public:
     void rememberFile(const QString& path);  // newest first, at most eight
     void findMissing();
     void saveExpression();
+    void convertProperty();
+    void bakeConverters();
     void useExpression(bool remove);
     void saveCharacterRig();
     void insertCharacterRig();

@@ -1,6 +1,8 @@
 # Changelog
 ## 0.1.0
 - Project foundation.
+## 0.51.0
+- Property converters (sine, random, loop, linear, stepped) and baking; project format version 25.
 ## 0.50.0
 - Saved expressions and reusable character rigs; project format version 24.
 ## 0.49.0
